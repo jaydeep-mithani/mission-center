@@ -1,0 +1,137 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Chakra Petch", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --color-night: #070b10;
+  --color-panel: #0e151e;
+  --color-raised: #142030;
+  --color-line: #223142;
+  --color-ink: #e8eef5;
+  --color-mute: #8b9bb0;
+  --color-xp: #ffc83d;
+  --color-signal: #39e6c8;
+  --color-alert: #ff5d73;
+  --color-medal: #c084fc;
+  --color-bronze: #d9925a;
+  --color-silver: #c6d0dc;
+  --color-gold: #ffd257;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--color-night);
+    background-image:
+      radial-gradient(ellipse 80% 45% at 50% -10%, rgb(57 230 200 / 0.12), transparent),
+      linear-gradient(rgb(255 255 255 / 0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(255 255 255 / 0.025) 1px, transparent 1px);
+    background-size:
+      100% 100%,
+      32px 32px,
+      32px 32px;
+    background-attachment: fixed;
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-signal);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: rgb(57 230 200 / 0.3);
+  }
+
+  input[type="range"] {
+    accent-color: var(--color-signal);
+  }
+}
+
+/* A panel with cut corners, like a heads-up display. */
+@utility hud-panel {
+  background: color-mix(in oklab, var(--color-panel) 94%, transparent);
+  border: 1px solid var(--color-line);
+  clip-path: polygon(
+    0 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% 100%,
+    14px 100%,
+    0 calc(100% - 14px)
+  );
+}
+
+/* Small uppercase labels for sections and fields. */
+@utility hud-label {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--color-mute);
+}
+
+@layer components {
+  /* Native <dialog>: a bottom sheet on phones, a centred panel on wider screens. */
+  .sheet {
+    margin: auto auto 0;
+    width: 100%;
+    max-width: 40rem;
+    max-height: 92dvh;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--color-line);
+    border-radius: 1rem 1rem 0 0;
+    background: var(--color-panel);
+    color: var(--color-ink);
+  }
+
+  .sheet::backdrop {
+    background: rgb(2 5 9 / 0.75);
+    backdrop-filter: blur(3px);
+  }
+
+  @media (min-width: 768px) {
+    .sheet {
+      margin: auto;
+      border-radius: 1rem;
+    }
+  }
+
+  .reward-dialog {
+    margin: auto;
+    width: min(94vw, 30rem);
+    max-height: 94dvh;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    background: transparent;
+    color: var(--color-ink);
+  }
+
+  .reward-dialog::backdrop {
+    background: radial-gradient(circle at 50% 40%, rgb(20 32 48 / 0.85), rgb(2 5 9 / 0.94));
+    backdrop-filter: blur(4px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sheet[open] {
+    animation: sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}

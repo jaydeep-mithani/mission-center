@@ -1,0 +1,10 @@
+{
+  "name": "Mission Center",
+  "short_name": "Missions",
+  "description": "A game tracker that plays like a game: log what you play and earn XP, ranks and medals.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#070b10",
+  "theme_color": "#070b10",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
