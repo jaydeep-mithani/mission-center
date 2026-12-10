@@ -1,0 +1,7 @@
+# Copy to .dev.vars to run the Worker locally with `pnpm dev:worker`. Never commit .dev.vars.
+# In production these are Worker secrets: `wrangler secret put DATABASE_URL`, and so on.
+
+# Neon's pooled connection string.
+DATABASE_URL=
+IGDB_CLIENT_ID=
+IGDB_CLIENT_SECRET=

@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "mission-center",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // The web app's build. Cloudflare serves it directly and falls back to index.html for app
+  // routes; only /api/* runs the Worker.
+  "assets": {
+    "directory": "../web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  "observability": { "enabled": true },
+  "upload_source_maps": true,
+  // Secrets, set with `wrangler secret put <NAME>`: DATABASE_URL, IGDB_CLIENT_ID, IGDB_CLIENT_SECRET.
+}

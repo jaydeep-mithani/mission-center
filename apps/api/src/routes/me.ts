@@ -1,0 +1,62 @@
+import { zValidator } from "@hono/zod-validator";
+import {
+  debriefSchema,
+  newMissionSchema,
+  type DeletedMissionDto,
+  type MissionListDto,
+  type MissionResultDto,
+  type ProfileDto,
+} from "@mission-center/core";
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import type { AppEnv, Player } from "../context";
+import { ApiError } from "../errors";
+import { createMission, debriefMission, deleteMission, listMissions } from "../services/missions";
+import { getProfile } from "../services/profile";
+import { onInvalid } from "../validation";
+
+const missionParams = z.object({ id: z.uuid("That isn't a mission id.") });
+
+function signedIn(c: Context<AppEnv>): Player {
+  const { player } = c.var;
+  if (!player) throw new ApiError(401, "signed_out", "Sign in to open your hangar.");
+  return player;
+}
+
+const scope = (c: Context<AppEnv>) => ({
+  player: signedIn(c),
+  now: c.var.now,
+  timeZone: c.var.timeZone,
+});
+
+/** Everything about the signed-in player. Answers 401 when nobody is signed in. */
+export const meRoutes = new Hono<AppEnv>()
+  .use(async (c, next) => {
+    signedIn(c);
+    await next();
+    c.header("Cache-Control", "no-store");
+  })
+  .get("/", async (c) => {
+    return c.json<ProfileDto>(await getProfile(c.var.db, signedIn(c), c.var.timeZone));
+  })
+  .get("/missions", async (c) => {
+    return c.json<MissionListDto>({ missions: await listMissions(c.var.db, signedIn(c).id) });
+  })
+  .post("/missions", zValidator("json", newMissionSchema, onInvalid), async (c) => {
+    const result = await createMission(c.var.db, c.var.catalog, c.req.valid("json"), scope(c));
+    return c.json<MissionResultDto>(result, 201);
+  })
+  .post(
+    "/missions/:id/debriefs",
+    zValidator("param", missionParams, onInvalid),
+    zValidator("json", debriefSchema, onInvalid),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      const result = await debriefMission(c.var.db, id, c.req.valid("json"), scope(c));
+      return c.json<MissionResultDto>(result);
+    },
+  )
+  .delete("/missions/:id", zValidator("param", missionParams, onInvalid), async (c) => {
+    const { id } = c.req.valid("param");
+    return c.json<DeletedMissionDto>(await deleteMission(c.var.db, id, signedIn(c)));
+  });
