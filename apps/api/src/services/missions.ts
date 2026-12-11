@@ -13,7 +13,7 @@ import {
   type MissionResultDto,
   type NewMission,
   type XpEventKind,
-} from "@mission-center/core";
+} from "@mission-complete/core";
 import { and, desc, eq, isNotNull, max, sql, type SQL } from "drizzle-orm";
 import type { CatalogProvider } from "../catalog/provider";
 import type { Player } from "../context";

@@ -5,7 +5,7 @@ import {
   reconcileMission,
   type CatalogGame,
   type GameFormat,
-} from "@mission-center/core";
+} from "@mission-complete/core";
 import { useState } from "react";
 import { shortPlatformName } from "../lib/format";
 import { useAddMission } from "../lib/queries";
@@ -169,7 +169,7 @@ export function AcquireSheet({
           {state.status === "accomplished" && (
             <p className="-mt-3 text-xs text-mute">
               Games added as finished earn a smaller reward. The big payouts are for games you
-              finish while Mission Center is tracking them.
+              finish while Mission Complete is tracking them.
             </p>
           )}
           {add.error && <ErrorNotice error={add.error} />}

@@ -1,6 +1,6 @@
 # Game design
 
-Most game trackers feel like admin: a spreadsheet you mean to update. Mission Center makes updating the list part of the game. You play, come back, file a debrief in a few taps, and get rewarded. The reward always points to what's next, which sends you back to play.
+Most game trackers feel like admin: a spreadsheet you mean to update. Mission Complete makes updating the list part of the game. You play, come back, file a debrief in a few taps, and get rewarded. The reward always points to what's next, which sends you back to play.
 
 The rules live in [`packages/core`](../packages/core/src). The API uses them to decide what to pay. The web app runs the same code to preview a reward before you file it.
 
@@ -42,7 +42,7 @@ Progress is a percentage from 0 to 100. A few rules keep the status and the prog
 | Mission started  | 20                                 | You start a game for the first time                         |
 | Progress         | 1 per percentage point             | Your progress goes above the highest you've reported        |
 | Debrief          | 5                                  | You report a change, once per game per day                  |
-| Accomplished     | 100                                | You finish a game                                           |
+| Mission complete | 100                                | You finish a game                                           |
 | Long haul        | 5 per hour of play time, up to 150 | You finish a game. Play time comes from IGDB's time-to-beat |
 | Cold case        | 75                                 | You finish a game you got at least a year earlier           |
 | Mastered         | 150                                | You take a game to 100%                                     |

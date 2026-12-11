@@ -1,4 +1,4 @@
-import { platformFamily, type CatalogGame } from "@mission-center/core";
+import { platformFamily, type CatalogGame } from "@mission-complete/core";
 import { slugify, sortPlatforms, type CatalogProvider } from "./provider";
 
 /**

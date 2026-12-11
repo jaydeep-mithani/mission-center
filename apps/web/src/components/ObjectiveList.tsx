@@ -1,4 +1,4 @@
-import type { Objective } from "@mission-center/core";
+import type { Objective } from "@mission-complete/core";
 import { ProgressBar } from "./badges";
 import { MedalBadge } from "./insignia";
 

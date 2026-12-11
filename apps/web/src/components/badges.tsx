@@ -3,7 +3,7 @@ import {
   type CatalogPlatform,
   type MissionStatus,
   type PlatformFamily,
-} from "@mission-center/core";
+} from "@mission-complete/core";
 import { shortPlatformName } from "../lib/format";
 
 const FAMILY_STYLES: Record<PlatformFamily, string> = {

@@ -1,4 +1,4 @@
-import type { RewardsDto } from "@mission-center/core";
+import type { RewardsDto } from "@mission-complete/core";
 import { AnimatePresence } from "motion/react";
 import { createContext, use, useCallback, useState, type ReactNode } from "react";
 import { isBigMoment } from "../lib/celebrate";

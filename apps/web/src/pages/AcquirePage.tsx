@@ -1,4 +1,4 @@
-import type { CatalogGame } from "@mission-center/core";
+import type { CatalogGame } from "@mission-complete/core";
 import { useMemo, useState } from "react";
 import { AcquireSheet } from "../components/AcquireSheet";
 import { PlatformChip } from "../components/badges";

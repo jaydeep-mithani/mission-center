@@ -1,4 +1,4 @@
-import type { CatalogGame } from "@mission-center/core";
+import type { CatalogGame } from "@mission-complete/core";
 import { createApp } from "../src/app";
 import type { CatalogProvider } from "../src/catalog/provider";
 import { SampleCatalog } from "../src/catalog/sample";

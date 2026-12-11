@@ -1,8 +1,8 @@
 {
-  "name": "@mission-center/api",
+  "name": "@mission-complete/api",
   "version": "0.0.0",
   "private": true,
-  "description": "Mission Center's API: game catalog search, missions, debriefs and rewards.",
+  "description": "Mission Complete's API: game catalog search, missions, debriefs and rewards.",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@hono/zod-validator": "^0.9.1",
-    "@mission-center/core": "workspace:*",
+    "@mission-complete/core": "workspace:*",
     "@neondatabase/serverless": "^1.2.2",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.1",

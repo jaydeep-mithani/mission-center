@@ -1,4 +1,4 @@
-import { levelInfo, nextObjectives, type ProfileDto } from "@mission-center/core";
+import { levelInfo, nextObjectives, type ProfileDto } from "@mission-complete/core";
 import { asc, desc, eq } from "drizzle-orm";
 import type { Player } from "../context";
 import type { Database } from "../db";

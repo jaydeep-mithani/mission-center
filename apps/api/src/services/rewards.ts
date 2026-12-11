@@ -5,7 +5,7 @@ import {
   totalXp,
   type RewardsDto,
   type XpAward,
-} from "@mission-center/core";
+} from "@mission-complete/core";
 import { eq } from "drizzle-orm";
 import type { Player } from "../context";
 import type { Executor } from "../db";

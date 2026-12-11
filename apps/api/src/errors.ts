@@ -1,4 +1,4 @@
-import type { ApiErrorBody } from "@mission-center/core";
+import type { ApiErrorBody } from "@mission-complete/core";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 /** An error the API reports to the caller as it is: a status, a stable code and a readable message. */

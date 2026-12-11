@@ -6,7 +6,7 @@ import {
   type MissionListDto,
   type MissionResultDto,
   type ProfileDto,
-} from "@mission-center/core";
+} from "@mission-complete/core";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv, Player } from "../context";

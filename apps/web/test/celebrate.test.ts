@@ -1,4 +1,4 @@
-import { levelInfo, type RewardsDto, type XpAward } from "@mission-center/core";
+import { levelInfo, type RewardsDto, type XpAward } from "@mission-complete/core";
 import { describe, expect, it } from "vitest";
 import {
   celebrationTitle,
@@ -49,7 +49,7 @@ describe("isBigMoment", () => {
 describe("celebrationTitle", () => {
   it("names the biggest thing that happened", () => {
     expect(celebrationTitle(rewards([award("progress", 20), award("accomplished", 100)], 0))).toBe(
-      "Mission accomplished",
+      "Mission complete",
     );
     expect(celebrationTitle(rewards([award("mastered", 150), award("accomplished", 100)], 0))).toBe(
       "Mastered",

@@ -3,7 +3,7 @@ import {
   localDateKey,
   type PlayerStats,
   type XpEventKind,
-} from "@mission-center/core";
+} from "@mission-complete/core";
 import { and, count, eq, inArray } from "drizzle-orm";
 import type { Executor } from "../db";
 import { debriefs, missions, xpEvents } from "../db/schema";

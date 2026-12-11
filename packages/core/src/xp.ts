@@ -134,7 +134,7 @@ export function awardsForDebrief(context: DebriefContext): XpAward[] {
     !claimed.has("accomplished") &&
     !claimed.has("service_history");
   if (finishedNow) {
-    once("accomplished", XP_VALUES.accomplished, "Mission accomplished");
+    once("accomplished", XP_VALUES.accomplished, "Mission complete");
     const bonus = longHaulBonus(context.timeToBeatHours);
     if (bonus > 0) {
       once(

@@ -1,4 +1,4 @@
-# Mission Center
+# Mission Complete
 
 A game tracker that plays like a game. Log the games you own on PC, PlayStation, Xbox, Nintendo and mobile, go play, then come back and file a quick debrief. Every debrief pays XP, and XP earns levels, ranks and medals.
 
@@ -24,7 +24,7 @@ Every rule and number is in [the game design](docs/game-design.md).
 
 ## Status
 
-Mission Center is in active development. This first release is the web app and its API. Next:
+Mission Complete is in active development. This first release is the web app and its API. Next:
 
 - **Accounts.** Until they land, the hosted API refuses player routes and the web app says sign-in is on its way. Locally, everything runs as a single player.
 - **Hosting** on Cloudflare.
@@ -33,14 +33,14 @@ Mission Center is in active development. This first release is the web app and i
 
 ## Stack
 
-| Layer     | Choice                                                                                   |
-| --------- | ---------------------------------------------------------------------------------------- |
-| Web       | React 19, Vite, TanStack Router and Query, Tailwind CSS 4, Motion                        |
-| API       | Hono on Cloudflare Workers, Zod validation                                               |
-| Database  | Neon Postgres with Drizzle ORM. PGlite (Postgres in WebAssembly) for local dev and tests |
-| Game data | IGDB, with a copy of each tracked game kept in Postgres                                  |
-| Shared    | `@mission-center/core`: the rules engine and API contracts, used by the API and the web  |
-| Tooling   | pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Vitest, GitHub Actions         |
+| Layer     | Choice                                                                                    |
+| --------- | ----------------------------------------------------------------------------------------- |
+| Web       | React 19, Vite, TanStack Router and Query, Tailwind CSS 4, Motion                         |
+| API       | Hono on Cloudflare Workers, Zod validation                                                |
+| Database  | Neon Postgres with Drizzle ORM. PGlite (Postgres in WebAssembly) for local dev and tests  |
+| Game data | IGDB, with a copy of each tracked game kept in Postgres                                   |
+| Shared    | `@mission-complete/core`: the rules engine and API contracts, used by the API and the web |
+| Tooling   | pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Vitest, GitHub Actions          |
 
 ## Architecture
 
@@ -104,7 +104,7 @@ The free plans of Cloudflare Workers and Neon cover this.
 1. **Create a database.** In a new Neon project, copy the direct (unpooled) connection string into `apps/api/.env` as `DATABASE_URL`. Then apply the migrations:
 
    ```sh
-   pnpm --filter @mission-center/api db:migrate
+   pnpm --filter @mission-complete/api db:migrate
    ```
 
 2. **Add the Worker's secrets.** `DATABASE_URL` here is Neon's pooled connection string. Wrangler offers to create the Worker if it doesn't exist yet.
@@ -121,19 +121,19 @@ The free plans of Cloudflare Workers and Neon cover this.
 
    ```sh
    pnpm build
-   pnpm --filter @mission-center/api run deploy
+   pnpm --filter @mission-complete/api run deploy
    ```
 
 ## Scripts
 
-| Command                                         | What it does                                                             |
-| ----------------------------------------------- | ------------------------------------------------------------------------ |
-| `pnpm dev`                                      | Starts the API and the web app in watch mode                             |
-| `pnpm check`                                    | Runs everything CI runs: lint, format check, type-check, tests and build |
-| `pnpm test`                                     | Runs the tests (Vitest)                                                  |
-| `pnpm lint`, `pnpm format`                      | Lints with ESLint, formats with Prettier                                 |
-| `pnpm --filter @mission-center/api db:generate` | Writes a migration for changes to `apps/api/src/db/schema.ts`            |
-| `pnpm --filter @mission-center/api dev:worker`  | Runs the real Worker locally against Neon. Needs `apps/api/.dev.vars`    |
+| Command                                           | What it does                                                             |
+| ------------------------------------------------- | ------------------------------------------------------------------------ |
+| `pnpm dev`                                        | Starts the API and the web app in watch mode                             |
+| `pnpm check`                                      | Runs everything CI runs: lint, format check, type-check, tests and build |
+| `pnpm test`                                       | Runs the tests (Vitest)                                                  |
+| `pnpm lint`, `pnpm format`                        | Lints with ESLint, formats with Prettier                                 |
+| `pnpm --filter @mission-complete/api db:generate` | Writes a migration for changes to `apps/api/src/db/schema.ts`            |
+| `pnpm --filter @mission-complete/api dev:worker`  | Runs the real Worker locally against Neon. Needs `apps/api/.dev.vars`    |
 
 ## Project layout
 

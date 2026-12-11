@@ -1,4 +1,4 @@
-import type { MissionDto, MissionStatus } from "@mission-center/core";
+import type { MissionDto, MissionStatus } from "@mission-complete/core";
 import { describe, expect, it } from "vitest";
 import { suggestNextMission } from "../src/lib/suggest";
 

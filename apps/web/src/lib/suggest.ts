@@ -1,4 +1,4 @@
-import { COLD_CASE_DAYS, XP_VALUES, type MissionDto } from "@mission-center/core";
+import { COLD_CASE_DAYS, XP_VALUES, type MissionDto } from "@mission-complete/core";
 
 export interface Suggestion {
   mission: MissionDto;

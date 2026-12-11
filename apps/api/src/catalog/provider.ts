@@ -3,7 +3,7 @@ import {
   type CatalogGame,
   type CatalogPlatform,
   type CatalogSource,
-} from "@mission-center/core";
+} from "@mission-complete/core";
 
 /** Where game data comes from: IGDB in production, a built-in sample when there are no keys. */
 export interface CatalogProvider {

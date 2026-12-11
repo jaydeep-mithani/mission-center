@@ -1,4 +1,4 @@
-import { totalXp, type XpAward } from "@mission-center/core";
+import { totalXp, type XpAward } from "@mission-complete/core";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { formatXp } from "../lib/format";

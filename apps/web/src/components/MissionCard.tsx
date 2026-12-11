@@ -1,4 +1,4 @@
-import type { MissionDto, MissionStatus } from "@mission-center/core";
+import type { MissionDto, MissionStatus } from "@mission-complete/core";
 import { formatHours } from "../lib/format";
 import { PlatformChip, ProgressBar, StatusPill } from "./badges";
 import { GameCover } from "./GameCover";

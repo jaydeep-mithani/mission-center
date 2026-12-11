@@ -111,7 +111,7 @@ describe("awardsForDebrief", () => {
     expect(awards).toContainEqual({
       kind: "accomplished",
       amount: 100,
-      label: "Mission accomplished",
+      label: "Mission complete",
     });
     expect(awards).toContainEqual({
       kind: "long_haul",

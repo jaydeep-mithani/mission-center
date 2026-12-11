@@ -1,4 +1,4 @@
-import { rankForLevel } from "@mission-center/core";
+import { rankForLevel } from "@mission-complete/core";
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { MedalBadge, RankInsignia } from "../components/insignia";

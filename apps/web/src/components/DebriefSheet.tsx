@@ -8,7 +8,7 @@ import {
   type GameFormat,
   type MissionDto,
   type MissionStatus,
-} from "@mission-center/core";
+} from "@mission-complete/core";
 import { useState } from "react";
 import { timeZone } from "../lib/api";
 import { useDebrief, useRemoveMission } from "../lib/queries";

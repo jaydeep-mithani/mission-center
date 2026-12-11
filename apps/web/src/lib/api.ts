@@ -1,4 +1,4 @@
-import type { ApiErrorBody } from "@mission-center/core";
+import type { ApiErrorBody } from "@mission-complete/core";
 
 /** An error answer from the API, with its status and stable error code. */
 export class ApiRequestError extends Error {
@@ -36,7 +36,7 @@ export async function api<T>(path: string, { method = "GET", json, signal }: Req
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new ApiRequestError(0, "offline", "Can't reach Mission Center. Check your connection.");
+    throw new ApiRequestError(0, "offline", "Can't reach Mission Complete. Check your connection.");
   }
 
   const body: unknown = await response.json().catch(() => null);

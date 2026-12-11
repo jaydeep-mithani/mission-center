@@ -1,4 +1,4 @@
-import { MEDALS, RANKS, medalProgress } from "@mission-center/core";
+import { MEDALS, RANKS, medalProgress } from "@mission-complete/core";
 import { ProgressBar } from "../components/badges";
 import { MedalBadge, RankInsignia } from "../components/insignia";
 import { ErrorNotice, Panel, SectionTitle, Skeleton } from "../components/ui";

@@ -1,4 +1,4 @@
-import type { LevelInfo, MedalDto, RewardsDto, XpAward, XpEventKind } from "@mission-center/core";
+import type { LevelInfo, MedalDto, RewardsDto, XpAward, XpEventKind } from "@mission-complete/core";
 
 /** Rewards worth stopping the player for. Everything else gets a quick toast. */
 const BIG_KINDS: ReadonlySet<XpEventKind> = new Set([
@@ -18,7 +18,7 @@ export function isBigMoment(rewards: RewardsDto): boolean {
 
 const TITLES: readonly (readonly [XpEventKind, string])[] = [
   ["mastered", "Mastered"],
-  ["accomplished", "Mission accomplished"],
+  ["accomplished", "Mission complete"],
   ["service_history", "Service history logged"],
   ["target_acquired", "Target acquired"],
   ["mission_acquired", "Mission acquired"],

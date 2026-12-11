@@ -1,4 +1,4 @@
-import type { LevelInfo } from "@mission-center/core";
+import type { LevelInfo } from "@mission-complete/core";
 import { formatXp } from "../lib/format";
 import { ProgressBar } from "./badges";
 

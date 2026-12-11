@@ -1,4 +1,4 @@
-import { RANKS, type MedalTier } from "@mission-center/core";
+import { RANKS, type MedalTier } from "@mission-complete/core";
 import type { ReactNode } from "react";
 
 /** Points of a five-pointed star centred on (cx, cy). */

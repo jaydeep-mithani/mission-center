@@ -4,7 +4,7 @@ import {
   type MissionDto,
   type MissionStatus,
   type PlatformFamily,
-} from "@mission-center/core";
+} from "@mission-complete/core";
 import { Link, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { DebriefSheet, type DebriefTarget } from "../components/DebriefSheet";

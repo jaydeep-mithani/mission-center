@@ -1,8 +1,8 @@
 {
-  "name": "@mission-center/core",
+  "name": "@mission-complete/core",
   "version": "0.0.0",
   "private": true,
-  "description": "Shared rules for Mission Center: missions, XP, ranks, medals and the API contract.",
+  "description": "Shared rules for Mission Complete: missions, XP, ranks, medals and the API contract.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,

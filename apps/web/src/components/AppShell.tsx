@@ -40,11 +40,14 @@ export function AppShell() {
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 md:gap-6 md:px-6">
           <Link
             to="/"
-            className="flex shrink-0 items-center gap-2 font-display text-sm font-bold tracking-[0.14em] whitespace-nowrap uppercase sm:text-base sm:tracking-[0.2em]"
+            className="flex shrink-0 items-center gap-2 font-display font-bold whitespace-nowrap uppercase"
           >
             <IconRadar className="text-signal" width={22} height={22} />
-            {/* The smallest phones show just the radar mark. */}
-            <span className="max-[379px]:sr-only">Mission Center</span>
+            {/* Stacked where space is tight: narrow phones, and tablets, which also show the nav. */}
+            <span className="text-[0.7rem] leading-[1.15] tracking-[0.18em] min-[400px]:text-sm min-[400px]:tracking-[0.14em] md:text-[0.7rem] md:tracking-[0.18em] lg:text-base lg:tracking-[0.2em]">
+              <span className="block min-[400px]:inline md:block lg:inline">Mission</span>{" "}
+              <span className="block min-[400px]:inline md:block lg:inline">Complete</span>
+            </span>
           </Link>
           <nav aria-label="Main" className="hidden flex-1 gap-1 md:flex">
             {NAV.map((item) => (
@@ -163,11 +166,11 @@ function SignedOut() {
       <p className="hud-label text-signal">Access restricted</p>
       <h1 className="mt-2 font-display text-2xl font-bold">Sign-in is on its way</h1>
       <p className="mt-3 text-mute">
-        Accounts arrive in the next release. Until then you can run Mission Center on your own
+        Accounts arrive in the next release. Until then you can run Mission Complete on your own
         machine: see the README on GitHub.
       </p>
       <a
-        href="https://github.com/jaydeep-mithani/mission-center"
+        href="https://github.com/jaydeep-mithani/mission-complete"
         className="mt-6 inline-block rounded-md bg-signal px-4 py-2 font-display font-semibold tracking-wider text-night uppercase"
       >
         View on GitHub

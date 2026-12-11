@@ -8,7 +8,7 @@ import type {
   MissionResultDto,
   NewMissionInput,
   ProfileDto,
-} from "@mission-center/core";
+} from "@mission-complete/core";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCelebrate } from "../rewards/RewardsProvider";
 import { api } from "./api";

@@ -39,7 +39,7 @@ const app = createApp({
 });
 
 const server = serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, ({ port }) => {
-  console.log(`Mission Center API on http://127.0.0.1:${port} (catalog: ${catalog.source})`);
+  console.log(`Mission Complete API on http://127.0.0.1:${port} (catalog: ${catalog.source})`);
 });
 
 // Closes PGlite cleanly so its files aren't left half-written.

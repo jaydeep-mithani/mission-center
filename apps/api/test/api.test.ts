@@ -7,7 +7,7 @@ import type {
   MissionListDto,
   MissionResultDto,
   ProfileDto,
-} from "@mission-center/core";
+} from "@mission-complete/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestApi, type Caller, type TestApi } from "./helpers";
 
@@ -219,7 +219,7 @@ describe("debriefs", () => {
 
     const finished = await debrief(call, mission, { status: "accomplished", hoursPlayed: 61.5 });
     expect(finished.rewards.awards).toEqual([
-      { kind: "accomplished", amount: 100, label: "Mission accomplished" },
+      { kind: "accomplished", amount: 100, label: "Mission complete" },
       { kind: "long_haul", amount: 150, label: "Long haul: a 55-hour game" },
       { kind: "debrief", amount: 5, label: "Debrief filed" },
     ]);

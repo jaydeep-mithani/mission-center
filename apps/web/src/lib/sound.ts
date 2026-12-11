@@ -3,7 +3,7 @@
  * in localStorage.
  */
 
-const STORAGE_KEY = "mission-center:sound";
+const STORAGE_KEY = "mission-complete:sound";
 
 export function isSoundOn(): boolean {
   try {

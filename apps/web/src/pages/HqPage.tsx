@@ -1,4 +1,4 @@
-import type { MissionDto, MissionStatus } from "@mission-center/core";
+import type { MissionDto, MissionStatus } from "@mission-complete/core";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { DebriefSheet, type DebriefTarget } from "../components/DebriefSheet";

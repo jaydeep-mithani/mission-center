@@ -1,4 +1,4 @@
-import { GAME_FORMAT_LABELS, GAME_FORMATS, type GameFormat } from "@mission-center/core";
+import { GAME_FORMAT_LABELS, GAME_FORMATS, type GameFormat } from "@mission-complete/core";
 import { useId } from "react";
 import { IconStar } from "./icons";
 

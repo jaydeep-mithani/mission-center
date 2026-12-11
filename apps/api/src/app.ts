@@ -1,4 +1,4 @@
-import { isValidTimeZone, type HealthDto } from "@mission-center/core";
+import { isValidTimeZone, type HealthDto } from "@mission-complete/core";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";

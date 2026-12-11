@@ -1,4 +1,4 @@
-import { platformFamily, type CatalogGame } from "@mission-center/core";
+import { platformFamily, type CatalogGame } from "@mission-complete/core";
 import {
   CatalogUnavailableError,
   TtlCache,
@@ -8,7 +8,7 @@ import {
 } from "./provider";
 
 /**
- * IGDB (https://api-docs.igdb.com), the catalog behind Mission Center. It needs a Twitch app's
+ * IGDB (https://api-docs.igdb.com), the catalog behind Mission Complete. It needs a Twitch app's
  * client id and secret, which are swapped for an app access token. IGDB allows 4 requests a second,
  * so searches and games are cached.
  */

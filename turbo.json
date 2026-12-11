@@ -5,8 +5,8 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
-    "@mission-center/api#build": {
-      "dependsOn": ["@mission-center/web#build"],
+    "@mission-complete/api#build": {
+      "dependsOn": ["@mission-complete/web#build"],
       "outputs": ["dist/**"]
     },
     "typecheck": {},

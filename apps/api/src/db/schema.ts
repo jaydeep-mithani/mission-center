@@ -5,7 +5,7 @@ import {
   XP_EVENT_KINDS,
   type CatalogPlatform,
   type CatalogSource,
-} from "@mission-center/core";
+} from "@mission-complete/core";
 import { sql } from "drizzle-orm";
 import {
   boolean,
