@@ -1,13 +1,13 @@
 # Mission Complete
 
-A game tracker that plays like a game. Log the games you own on PC, PlayStation, Xbox, Nintendo and mobile, go play, then come back and file a quick debrief. Every debrief pays XP, and XP earns levels, ranks and medals.
+A game tracker that plays like a game. Log the games you own on PC, PlayStation, Xbox, Nintendo and mobile, go play, then come back and file a quick debrief. Every debrief pays XP, and XP earns levels, ranks and achievements.
 
 ## How it plays
 
 1. **Acquire.** Search for any game and add it on the platform you own it on. Or mark it as a target, for your wishlist.
 2. **Play.** That's the mission.
 3. **Debrief.** Log progress, hours and status in a few taps. Before you file, the sheet shows exactly what the debrief will pay.
-4. **Get rewarded.** Small updates get a quick toast. Big moments (finishing a game, hitting 100%, levelling up, earning a medal) get a full reveal: award lines, the XP counting up, the bar filling, promotions, medals, then your next objective.
+4. **Get rewarded.** Small updates get a quick toast. Big moments (finishing a game, going platinum, levelling up, earning an achievement) get a full reveal: award lines, the XP counting up, the bar filling, promotions, achievements, then your next achievement.
 
 HQ then recommends what to play next. A game that has waited a year or more pays a cold-case bonus when you finish it. And the loop starts again.
 
@@ -15,10 +15,13 @@ Every rule and number is in [the game design](docs/game-design.md).
 
 ## Features
 
-- **HQ:** your rank and XP, games in progress, a recommended next game, your closest medals and recent XP.
-- **Hangar:** your games, sorted into Active, Briefed, Accomplished, Shelved, Targets and a Hall of Fame of favourites. You can filter by name and platform.
-- **Acquire:** search with covers, release years and platforms. New games default to the platform you use most.
-- **Service record:** ranks, stats, all 13 medals with your progress on each, and an XP log.
+- **HQ:** your rank and XP, games in progress, a recommended next game, the next three achievements (each from a different category), a daily intel drop about one of your games, and recent XP. On phones, the achievements and recent XP fold down to a line each.
+- **Hangar:** your games as cover cards, sorted into Active, Briefed (owned, not started), Accomplished, Shelved (started, then put down), Targets and a Hall of Fame of favourites. A star on every card adds it to the Hall of Fame in one tap. You can filter by name and platform.
+- **Cards that feel like cards:** covers tilt toward the pointer and catch the light. Finished games get a gold edge, and platinum ones a foil shine.
+- **Acquire:** browse carousels of what's popular right now, new arrivals, the most anticipated games and all-time greats, and explore each list in full on its own page. Or search, with ideas taken from what players are looking up on IGDB. Each game shows its intel from IGDB: critic and player scores, The Game Awards, working titles, who made it and games like it. New games default to the platform you use most.
+- **Endless games:** online shooters, MMOs and other games with no ending have no finish line. They pay service ribbons for hours played instead. The catalog guesses which games are endless, and a small switch beside the statuses changes it.
+- **Release dates:** a game that isn't out yet can be a target or a pre-order, and nothing more until it's out.
+- **Service record:** your rank, then three tabs. Stats is a dashboard of your lifetime playtime, collection, finish rate, the last 12 weeks of XP, platforms and genres, and every chart has a table view. Achievements has all 56 in 9 categories with your progress on each, folded on phones. Then the XP log.
 - **Built for phones:** bottom navigation, bottom sheets, and a short vibration on big moments. Sound effects can be muted, and reduced-motion settings are respected.
 - **Fair XP:** rewards can't be farmed by editing the same game back and forth. See [fair play](docs/game-design.md#fair-play).
 
