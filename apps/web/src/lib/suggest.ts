@@ -1,4 +1,4 @@
-import { COLD_CASE_DAYS, XP_VALUES, type MissionDto } from "@mission-complete/core";
+import { COLD_CASE_DAYS, isReleased, XP_VALUES, type MissionDto } from "@mission-complete/core";
 
 export interface Suggestion {
   mission: MissionDto;
@@ -13,9 +13,12 @@ const DAY_MS = 86_400_000;
 /**
  * Picks a briefed (owned, not started) game to play next: one that's waited a year first, since
  * finishing it closes a cold case, then the shortest game, then whichever has waited longest.
+ * Pre-orders can't be started yet, and endless games have no finish to aim for.
  */
 export function suggestNextMission(missions: MissionDto[], now: Date): Suggestion | null {
-  const briefed = missions.filter((mission) => mission.status === "backlog");
+  const briefed = missions.filter(
+    (mission) => mission.status === "backlog" && !mission.endless && isReleased(mission.game, now),
+  );
   if (briefed.length === 0) return null;
 
   const waitedDays = (mission: MissionDto) =>

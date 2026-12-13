@@ -21,7 +21,7 @@ export function XpPreview({ awards, empty }: { awards: XpAward[]; empty: ReactNo
           <AnimatePresence initial={false}>
             {awards.map((award) => (
               <motion.li
-                key={award.kind}
+                key={`${award.kind}:${award.label}`}
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
                 exit={{ opacity: 0, height: 0 }}
@@ -34,7 +34,7 @@ export function XpPreview({ awards, empty }: { awards: XpAward[]; empty: ReactNo
           </AnimatePresence>
         </ul>
       )}
-      <p className="mt-2 text-xs text-mute">Medals are checked when you file.</p>
+      <p className="mt-2 text-xs text-mute">Achievements are checked when you file.</p>
     </div>
   );
 }

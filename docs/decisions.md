@@ -4,7 +4,7 @@ Short records of the choices that shape the code, and why they were made. New de
 
 ## 1. One repository, with the rules in a shared package
 
-**Context.** The web app, the API and the coming Android app all need the same rules: what a debrief pays, levels, medals and validation.
+**Context.** The web app, the API and the coming Android app all need the same rules: what a debrief pays, levels, achievements and validation.
 
 **Decision.** Use a pnpm workspace with Turborepo. `packages/core` holds the rules engine, the Zod schemas and the API's response types. `apps/api` and `apps/web` depend on it.
 
@@ -23,7 +23,7 @@ Short records of the choices that shape the code, and why they were made. New de
 
 ## 3. Postgres everywhere: Neon in production, PGlite locally
 
-**Context.** The data is relational: players, games, missions, debriefs, XP and medals. Getting started should need no Docker and no accounts.
+**Context.** The data is relational: players, games, missions, debriefs, XP and achievements. Getting started should need no Docker and no accounts.
 
 **Decision.** Use Neon Postgres with Drizzle ORM in production. Use PGlite, which is Postgres compiled to WebAssembly, for local development and tests. The same migrations run on both.
 
@@ -39,6 +39,8 @@ Short records of the choices that shape the code, and why they were made. New de
 **Decision.**
 
 - Use IGDB through a small client. It caches the access token (with one shared request for it) and caches search results (10 minutes) and games (1 hour) in memory.
+- Search with two queries, and rank the results in the client. IGDB's own search only matches whole words, so "pokemon vio" found nothing, and it orders matches by name alone, so "zelda" listed fan games and Game & Watch titles ahead of Breath of the Wild. Each search asks for IGDB's 50 best matches, and for the 100 most-rated games whose slug contains every word typed, which finds half-typed words in any order. The client keeps the slug matches where every word typed starts a word of the name, so "hades" doesn't bring up "Shades". It ranks everything by number of ratings, then how closely the name matches, then IGDB's order, and leaves out results with no platform, because every mission is on one.
+- Look up a game's play times when it's tracked: the main story, a normal run, and 100%. They set the long-haul bonus and the least progress a finished game shows.
 - When a game is first tracked, save a copy of it in Postgres. Refresh the copy after a week.
 - Without keys, use a built-in sample catalog of 40 games, with the same platform ids as IGDB.
 
@@ -47,6 +49,7 @@ Short records of the choices that shape the code, and why they were made. New de
 - Missions keep working if IGDB is down, because they use the saved copy.
 - Anyone can run the project without signing up for anything.
 - Every catalog sits behind one `CatalogProvider` interface, so more sources can be added.
+- A search costs two IGDB requests, against a limit of 4 a second. Searches are cached, a request over the limit waits and tries again, and if one of the two requests fails, the other's results are shown.
 
 ## 5. XP as a ledger
 
@@ -67,9 +70,9 @@ Short records of the choices that shape the code, and why they were made. New de
 
 **Context.** Showing what a debrief will pay before it's filed makes updating feel like a choice, not a chore. Letting the client decide rewards would be easy to cheat.
 
-**Decision.** The API runs the rules engine and returns exactly what was paid, plus the level before and after, medals and the next objectives. The web app runs the same functions on the draft for its preview.
+**Decision.** The API runs the rules engine and returns exactly what was paid, plus the level before and after, achievements and the next achievements to aim for. The web app runs the same functions on the draft for its preview.
 
-**Consequences.** The preview always matches the result, except where only the server knows the state, such as medals. The form says medals are checked when you file.
+**Consequences.** The preview always matches the result, except where only the server knows the state, such as achievements. The form says achievements are checked when you file.
 
 ## 7. Plain contracts instead of Hono RPC
 
@@ -98,3 +101,53 @@ Short records of the choices that shape the code, and why they were made. New de
 - The hosted Worker has no player yet, so player routes answer 401 and the web app shows that sign-in is on its way.
 
 **Consequences.** The game can be built and tested end to end now. Adding accounts changes how `player` is set, and none of the routes or services.
+
+## 10. Endless games follow the catalog unless the player says otherwise
+
+**Context.** Games like Fortnite and Valorant have no ending, so finishing them and taking them to 100% make no sense. IGDB has no "endless" flag, only game modes, so the app has to guess, and the guess can be wrong. It first called It Takes Another Two endless, because the sequel's co-op campaign wasn't in IGDB yet.
+
+**Decision.**
+
+- The catalog guesses from game modes, genres and IGDB keywords, and saves the guess with its copy of the game. Keywords tell a competitive game with bot matches, like Rocket League, from one with a story. A short list of corrections covers games whose IGDB data is wrong, like Counter-Strike 2, which IGDB lists with single player and a co-op campaign.
+- A mission stores the player's own choice only when they make one. Otherwise its `endless` column is null, and it follows the game.
+- Endless missions pay service ribbons for hours, counted from the most hours ever logged.
+
+**Consequences.** A better guess, or a catalog fix, reaches every mission that never overrode it. A player's choice always wins. The rules engine and the API use the same effective value, `mission.endless ?? game.endless`.
+
+## 11. Release dates gate statuses on the server
+
+**Context.** A player marked a game due in 2028 as finished. Release dates also move, and IGDB often knows only the year.
+
+**Decision.**
+
+- Save the release date with its precision: day, month, quarter, year or to be announced.
+- A date known only to a month, quarter or year counts from its end, so a game "due 2027" isn't out until the end of 2027.
+- Before the release, the API allows only Target and Briefed, which reads as a pre-order.
+- Refresh the saved copy of an unreleased game once it's a day old instead of a week, including before checking a status change, so a game that just came out isn't refused for long.
+
+**Consequences.** Missions can't be finished before a game exists. A moved date or a shadow drop takes effect within a day of IGDB having it.
+
+## 12. Charts in plain HTML, worked out in the browser
+
+**Context.** The service record needed charts: playtime, the collection, the last 12 weeks. A chart library would add a lot of code for a few bar charts.
+
+**Decision.**
+
+- Draw the charts with HTML and CSS: bars, columns, tooltips and a table view for each.
+- Work out the numbers in the web app from the missions it already loads. Only the weekly XP comes from the API, as part of the profile, because it needs the XP ledger.
+- Use one colour for every chart, so no chart depends on telling colours apart.
+
+**Consequences.** No new dependencies, and the charts follow the app's theme. The Android app will need its own charts, but the numbers come from plain functions that are easy to move to `packages/core`.
+
+## 13. Lists and search ideas from IGDB's popularity rankings
+
+**Context.** Acquire needed lists to browse, each with a page of its own, and search ideas that change with what players care about. IGDB ranks games by page visits, by how many people are playing them, and more. The visits ranking is noisy: obscure games and adult games often lead it.
+
+**Decision.**
+
+- "Popular right now" follows IGDB's Playing ranking. Search ideas follow page visits, but only games with at least 100 ratings or 100 people waiting for them, and only the top five.
+- Games with IGDB's Erotic theme are left out of every list.
+- One multiquery and one lookup build the carousels and the search ideas, cached for three hours. A list's own page loads 24 games at a time, up to 10 pages, each cached the same way.
+- The sample catalog has no rankings, so the app falls back to a few fixed search ideas.
+
+**Consequences.** Acquire stays current for a handful of IGDB requests every three hours. The lists stop at 240 games, which is far more than anyone browses.

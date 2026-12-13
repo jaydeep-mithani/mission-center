@@ -8,6 +8,13 @@ describe("format", () => {
     ["Xbox Series X|S", "Xbox Series"],
     ["Nintendo Switch", "Switch"],
     ["Nintendo 3DS", "3DS"],
+    ["Nintendo DSi", "DSi"],
+    ["Nintendo Switch 2", "Switch 2"],
+    ["Nintendo GameCube", "GameCube"],
+    ["Nintendo 64", "N64"],
+    ["Nintendo Entertainment System", "NES"],
+    ["Super Nintendo Entertainment System", "SNES"],
+    ["PlayStation Portable", "PSP"],
     ["Wii U", "Wii U"],
   ])("shortens %s to %s", (name, short) => {
     expect(shortPlatformName(name)).toBe(short);

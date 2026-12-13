@@ -3,6 +3,10 @@ import {
   type CatalogGame,
   type CatalogPlatform,
   type CatalogSource,
+  type DiscoverDto,
+  type DiscoverShelfId,
+  type GameIntelDto,
+  type ShelfPageDto,
 } from "@mission-complete/core";
 
 /** Where game data comes from: IGDB in production, a built-in sample when there are no keys. */
@@ -11,6 +15,19 @@ export interface CatalogProvider {
   search(query: string): Promise<CatalogGame[]>;
   /** Looks a game up by its catalog id ("igdb:1942"). Null when the catalog doesn't have it. */
   getGame(id: string): Promise<CatalogGame | null>;
+  /**
+   * Games to browse before searching: popular, new, upcoming and all-time greats, plus games
+   * to suggest as searches.
+   */
+  discover(now: Date): Promise<Omit<DiscoverDto, "source">>;
+  /** A page of one of those lists, for the list's own page. Pages count from 0. */
+  browse(
+    shelf: DiscoverShelfId,
+    page: number,
+    now: Date,
+  ): Promise<Omit<ShelfPageDto, "source" | "shelf">>;
+  /** Trivia about a game. Null when the catalog has none. */
+  getIntel(id: string): Promise<GameIntelDto | null>;
 }
 
 /** The catalog couldn't be reached or refused the request. The API answers 503. */
@@ -32,6 +49,11 @@ export function sortPlatforms(platforms: CatalogPlatform[]): CatalogPlatform[] {
   const rank = (platform: CatalogPlatform) =>
     PLATFORM_FAMILIES.indexOf(platform.family) * 2 + (platform.id === WINDOWS_PLATFORM_ID ? 0 : 1);
   return [...platforms].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+
+/** Seconds since 1970, as IGDB sends dates, to a "YYYY-MM-DD" date. */
+export function isoDate(seconds: number): string {
+  return new Date(seconds * 1000).toISOString().slice(0, 10);
 }
 
 export function slugify(name: string): string {

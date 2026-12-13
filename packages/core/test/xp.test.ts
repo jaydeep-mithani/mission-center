@@ -3,6 +3,8 @@ import {
   awardsForDebrief,
   awardsForNewMission,
   longHaulBonus,
+  ribbonProgress,
+  ribbonsEarned,
   totalXp,
   type DebriefContext,
   type XpEventKind,
@@ -22,6 +24,7 @@ function debrief(overrides: {
     progress: 20,
     maxProgress: 20,
     hoursPlayed: null,
+    maxHoursPlayed: 0,
     acquiredAt: new Date("2026-11-01T00:00:00Z"),
     ...overrides.before,
   };
@@ -29,6 +32,7 @@ function debrief(overrides: {
     status: before.status,
     progress: before.progress,
     hoursPlayed: before.hoursPlayed,
+    endless: false,
     ...overrides.after,
   };
   return awardsForDebrief({
@@ -61,9 +65,13 @@ describe("awardsForNewMission", () => {
   });
 
   it("pays a smaller service-history reward for games added as finished", () => {
-    const awards = awardsForNewMission({ status: "accomplished", progress: 100 });
+    const awards = awardsForNewMission({ status: "accomplished", progress: 60 });
     expect(kinds(awards)).toEqual(["mission_acquired", "service_history"]);
     expect(totalXp(awards)).toBe(35);
+    expect(kinds(awardsForNewMission({ status: "platinum", progress: 100 }))).toEqual([
+      "mission_acquired",
+      "service_history",
+    ]);
   });
 });
 
@@ -134,13 +142,29 @@ describe("awardsForDebrief", () => {
     expect(kinds(awards)).toContain("cold_case");
   });
 
-  it("pays both accomplished and mastered when a game hits 100%", () => {
+  it("pays both for finishing and for platinum when a game goes straight to 100%", () => {
     const awards = debrief({
       before: { progress: 80, maxProgress: 80 },
-      after: { progress: 100, status: "accomplished" },
+      after: { progress: 100, status: "platinum" },
     });
-    expect(kinds(awards)).toEqual(["progress", "accomplished", "mastered", "debrief"]);
+    expect(kinds(awards)).toEqual(["progress", "accomplished", "platinum", "debrief"]);
     expect(totalXp(awards)).toBe(20 + 100 + 150 + 5);
+  });
+
+  it("pays for platinum on a finished game, but not for one added at 100%", () => {
+    const later = debrief({
+      before: { status: "accomplished", progress: 40, maxProgress: 40 },
+      after: { status: "platinum", progress: 100 },
+      claimed: ["accomplished"],
+    });
+    expect(kinds(later)).toEqual(["progress", "platinum", "debrief"]);
+
+    const addedAtPlatinum = debrief({
+      before: { status: "accomplished", progress: 60, maxProgress: 100 },
+      after: { status: "platinum", progress: 100 },
+      claimed: ["service_history"],
+    });
+    expect(kinds(addedAtPlatinum)).not.toContain("platinum");
   });
 
   it("never pays a milestone twice", () => {
@@ -167,5 +191,47 @@ describe("awardsForDebrief", () => {
       amount: 5,
       label: "Tactical retreat",
     });
+  });
+});
+
+describe("ribbons", () => {
+  it("pays each ribbon an endless game's hours reach, once", () => {
+    const awards = debrief({
+      before: { status: "active", progress: 0, maxProgress: 0, hoursPlayed: 8, maxHoursPlayed: 8 },
+      after: { hoursPlayed: 27, endless: true },
+    });
+    expect(awards.filter((award) => award.kind === "ribbon")).toEqual([
+      { kind: "ribbon", amount: 20, label: "Service ribbon: 10 hours" },
+      { kind: "ribbon", amount: 30, label: "Service ribbon: 25 hours" },
+    ]);
+    // Logging 27 hours again, after lowering it by mistake, pays no ribbon twice.
+    const again = debrief({
+      before: {
+        status: "active",
+        progress: 0,
+        maxProgress: 0,
+        hoursPlayed: 20,
+        maxHoursPlayed: 27,
+      },
+      after: { hoursPlayed: 27, endless: true },
+    });
+    expect(kinds(again)).not.toContain("ribbon");
+  });
+
+  it("only pays ribbons on endless games", () => {
+    const awards = debrief({ after: { hoursPlayed: 30 } });
+    expect(kinds(awards)).not.toContain("ribbon");
+  });
+
+  it("works out the ribbons between two hour counts", () => {
+    expect(ribbonsEarned(0, null)).toEqual([]);
+    expect(ribbonsEarned(99, 1000).map((ribbon) => ribbon.hours)).toEqual([100, 250, 500, 1000]);
+    expect(ribbonsEarned(1000, 5000)).toEqual([]);
+  });
+
+  it("knows the next ribbon to aim for", () => {
+    expect(ribbonProgress(0)).toEqual({ from: 0, next: { hours: 10, xp: 20 } });
+    expect(ribbonProgress(30)).toEqual({ from: 25, next: { hours: 50, xp: 50 } });
+    expect(ribbonProgress(1200)).toEqual({ from: 1000, next: null });
   });
 });

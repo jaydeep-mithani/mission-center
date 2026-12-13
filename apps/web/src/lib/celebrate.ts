@@ -1,29 +1,37 @@
-import type { LevelInfo, MedalDto, RewardsDto, XpAward, XpEventKind } from "@mission-complete/core";
+import type {
+  AchievementDto,
+  LevelInfo,
+  RewardsDto,
+  XpAward,
+  XpEventKind,
+} from "@mission-complete/core";
 
 /** Rewards worth stopping the player for. Everything else gets a quick toast. */
 const BIG_KINDS: ReadonlySet<XpEventKind> = new Set([
   "accomplished",
-  "mastered",
+  "platinum",
   "cold_case",
   "target_acquired",
+  "ribbon",
 ]);
 
 export function isBigMoment(rewards: RewardsDto): boolean {
   return (
-    rewards.medals.length > 0 ||
+    rewards.achievements.length > 0 ||
     rewards.after.level > rewards.before.level ||
     rewards.awards.some((award) => BIG_KINDS.has(award.kind))
   );
 }
 
 const TITLES: readonly (readonly [XpEventKind, string])[] = [
-  ["mastered", "Mastered"],
+  ["platinum", "Platinum"],
   ["accomplished", "Mission complete"],
   ["service_history", "Service history logged"],
   ["target_acquired", "Target acquired"],
   ["mission_acquired", "Mission acquired"],
   ["target_marked", "Target marked"],
   ["tactical_retreat", "Tactical retreat"],
+  ["ribbon", "Service ribbon"],
   ["mission_started", "Mission started"],
 ];
 
@@ -69,12 +77,12 @@ export interface RewardTimeline {
   levelUps: number[];
   /** When the final level lands, in seconds, or null without a level-up. */
   levelUp: number | null;
-  medals: { medal: MedalDto; delay: number }[];
+  achievements: { achievement: AchievementDto; delay: number }[];
   /** When everything has been shown, in seconds. */
   end: number;
 }
 
-/** The reward reveal, in seconds: award lines one by one, then the XP bar, then medals. */
+/** The reward reveal, in seconds: award lines one by one, then the XP bar, then achievements. */
 export function rewardTimeline(rewards: RewardsDto): RewardTimeline {
   const lines = rewards.awards.map((award, index) => ({ award, delay: 0.35 + index * 0.22 }));
   const barDelay = 0.45 + rewards.awards.length * 0.22;
@@ -83,14 +91,18 @@ export function rewardTimeline(rewards: RewardsDto): RewardTimeline {
   const keyframes = xpBarKeyframes(rewards.before, rewards.after);
   const levelUps = keyframes.levelUps.map((at) => barDelay + duration * at);
   const levelUp = levelUps.at(-1) ?? null;
-  const medalStart = barDelay + duration + (levelUp === null ? 0.3 : 0.9);
-  const medals = rewards.medals.map((medal, index) => ({ medal, delay: medalStart + index * 0.4 }));
+  const start = barDelay + duration + (levelUp === null ? 0.3 : 0.9);
+  const achievements = rewards.achievements.map((achievement, index) => ({
+    achievement,
+    delay: start + index * 0.4,
+  }));
   return {
     lines,
     bar: { delay: barDelay, duration, keyframes },
     levelUps,
     levelUp,
-    medals,
-    end: medals.length > 0 ? medalStart + medals.length * 0.4 + 0.2 : barDelay + duration + 0.2,
+    achievements,
+    end:
+      achievements.length > 0 ? start + achievements.length * 0.4 + 0.2 : barDelay + duration + 0.2,
   };
 }

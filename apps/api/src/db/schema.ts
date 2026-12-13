@@ -2,14 +2,17 @@ import {
   GAME_FORMATS,
   MISSION_STATUSES,
   PLATFORM_FAMILIES,
+  RELEASE_PRECISIONS,
   XP_EVENT_KINDS,
   type CatalogPlatform,
   type CatalogSource,
+  type GameMode,
 } from "@mission-complete/core";
 import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -47,7 +50,17 @@ export const games = pgTable("games", {
   releaseYear: integer(),
   platforms: jsonb().$type<CatalogPlatform[]>().notNull(),
   genres: jsonb().$type<string[]>().notNull(),
+  /** Hours to finish at a normal pace, for the long-haul bonus. */
   timeToBeatHours: real(),
+  /** Hours for the main story alone, and for 100%. They set a finished game's least progress. */
+  mainStoryHours: real(),
+  completionistHours: real(),
+  /** The first release and how exact it is. Games that aren't out can't be started. */
+  releaseDate: date({ mode: "string" }),
+  releasePrecision: text({ enum: RELEASE_PRECISIONS }),
+  modes: jsonb().$type<GameMode[]>().notNull().default([]),
+  /** The catalog's guess that the game never ends. New missions start from it. */
+  endless: boolean().notNull().default(false),
   syncedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -66,10 +79,17 @@ export const missions = pgTable(
     platformFamily: text({ enum: PLATFORM_FAMILIES }).notNull(),
     format: text({ enum: GAME_FORMATS }),
     status: text({ enum: MISSION_STATUSES }).notNull(),
+    /**
+     * Tracked as an endless game: hours and ribbons instead of progress and a finish. Null
+     * follows the catalog's guess (games.endless), so the mission picks up better data later.
+     */
+    endless: boolean(),
     progress: smallint().notNull().default(0),
     /** The highest progress ever reported. Progress XP is only paid above it. */
     maxProgress: smallint().notNull().default(0),
     hoursPlayed: real(),
+    /** The most hours ever logged. Ribbons are only paid above it. */
+    maxHoursPlayed: real().notNull().default(0),
     rating: smallint(),
     favourite: boolean().notNull().default(false),
     acquiredAt: timestamp({ withTimezone: true }),
@@ -128,7 +148,7 @@ export const xpEvents = pgTable(
     playerId: text()
       .notNull()
       .references(() => players.id, { onDelete: "cascade" }),
-    /** Empty for rewards that aren't about one mission, such as medals. */
+    /** Empty for rewards that aren't about one mission, such as achievements. */
     missionId: uuid().references(() => missions.id, { onDelete: "cascade" }),
     kind: text({ enum: XP_EVENT_KINDS }).notNull(),
     amount: integer().notNull(),
@@ -141,14 +161,14 @@ export const xpEvents = pgTable(
   ],
 );
 
-export const playerMedals = pgTable(
-  "player_medals",
+export const playerAchievements = pgTable(
+  "player_achievements",
   {
     playerId: text()
       .notNull()
       .references(() => players.id, { onDelete: "cascade" }),
-    medalId: text().notNull(),
+    achievementId: text().notNull(),
     unlockedAt: createdAt(),
   },
-  (table) => [primaryKey({ columns: [table.playerId, table.medalId] })],
+  (table) => [primaryKey({ columns: [table.playerId, table.achievementId] })],
 );

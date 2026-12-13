@@ -21,6 +21,8 @@ CREATE TABLE "games" (
 	"platforms" jsonb NOT NULL,
 	"genres" jsonb NOT NULL,
 	"time_to_beat_hours" real,
+	"main_story_hours" real,
+	"completionist_hours" real,
 	"synced_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -48,11 +50,11 @@ CREATE TABLE "missions" (
 	CONSTRAINT "missions_rating_range" CHECK ("missions"."rating" is null or "missions"."rating" between 1 and 5)
 );
 --> statement-breakpoint
-CREATE TABLE "player_medals" (
+CREATE TABLE "player_achievements" (
 	"player_id" text NOT NULL,
-	"medal_id" text NOT NULL,
+	"achievement_id" text NOT NULL,
 	"unlocked_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "player_medals_player_id_medal_id_pk" PRIMARY KEY("player_id","medal_id")
+	CONSTRAINT "player_achievements_player_id_achievement_id_pk" PRIMARY KEY("player_id","achievement_id")
 );
 --> statement-breakpoint
 CREATE TABLE "players" (
@@ -76,7 +78,7 @@ ALTER TABLE "debriefs" ADD CONSTRAINT "debriefs_mission_id_missions_id_fk" FOREI
 ALTER TABLE "debriefs" ADD CONSTRAINT "debriefs_player_id_players_id_fk" FOREIGN KEY ("player_id") REFERENCES "public"."players"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "missions" ADD CONSTRAINT "missions_player_id_players_id_fk" FOREIGN KEY ("player_id") REFERENCES "public"."players"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "missions" ADD CONSTRAINT "missions_game_id_games_id_fk" FOREIGN KEY ("game_id") REFERENCES "public"."games"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "player_medals" ADD CONSTRAINT "player_medals_player_id_players_id_fk" FOREIGN KEY ("player_id") REFERENCES "public"."players"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "player_achievements" ADD CONSTRAINT "player_achievements_player_id_players_id_fk" FOREIGN KEY ("player_id") REFERENCES "public"."players"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "xp_events" ADD CONSTRAINT "xp_events_player_id_players_id_fk" FOREIGN KEY ("player_id") REFERENCES "public"."players"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "xp_events" ADD CONSTRAINT "xp_events_mission_id_missions_id_fk" FOREIGN KEY ("mission_id") REFERENCES "public"."missions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "debriefs_player_created_idx" ON "debriefs" USING btree ("player_id","created_at");--> statement-breakpoint

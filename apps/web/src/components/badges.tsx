@@ -4,6 +4,7 @@ import {
   type MissionStatus,
   type PlatformFamily,
 } from "@mission-complete/core";
+import type { ReactNode } from "react";
 import { shortPlatformName } from "../lib/format";
 
 const FAMILY_STYLES: Record<PlatformFamily, string> = {
@@ -26,20 +27,60 @@ export function PlatformChip({ platform }: { platform: CatalogPlatform }) {
   );
 }
 
-const STATUS_STYLES: Record<MissionStatus, string> = {
-  wishlist: "bg-medal/15 text-medal",
-  backlog: "bg-white/5 text-mute",
-  active: "bg-signal/15 text-signal",
-  accomplished: "bg-xp/15 text-xp",
-  shelved: "bg-alert/10 text-alert/90",
+const STATUS_TEXT: Record<MissionStatus, string> = {
+  wishlist: "text-medal",
+  backlog: "text-mute",
+  active: "text-signal",
+  accomplished: "text-xp",
+  platinum: "text-platinum",
+  shelved: "text-alert/90",
 };
 
-export function StatusPill({ status }: { status: MissionStatus }) {
+const STATUS_BACKGROUNDS: Record<MissionStatus, string> = {
+  wishlist: "bg-medal/15",
+  backlog: "bg-white/5",
+  active: "bg-signal/15",
+  accomplished: "bg-xp/15",
+  platinum: "bg-platinum/15",
+  shelved: "bg-alert/10",
+};
+
+/** Pills over cover art get a dark backing, so they read on any cover. */
+const OVERLAY = "bg-night/80 shadow-sm ring-1 ring-current/25 ring-inset backdrop-blur-sm";
+
+export function StatusPill({
+  status,
+  overlay = false,
+}: {
+  status: MissionStatus;
+  /** Sitting on a cover. */
+  overlay?: boolean;
+}) {
   return (
     <span
-      className={`inline-flex items-center rounded px-1.5 py-0.5 font-display text-[0.68rem] font-semibold tracking-wider uppercase ${STATUS_STYLES[status]}`}
+      className={`inline-flex items-center rounded px-1.5 py-0.5 font-display text-[0.68rem] font-semibold tracking-wider uppercase ${STATUS_TEXT[status]} ${overlay ? OVERLAY : STATUS_BACKGROUNDS[status]}`}
     >
       {MISSION_STATUS_LABELS[status]}
+    </span>
+  );
+}
+
+/** A small label on a cover: an endless game, or when an upcoming one is due. */
+export function CardBadge({
+  children,
+  title,
+  tone = "text-ink",
+}: {
+  children: ReactNode;
+  title?: string;
+  tone?: string;
+}) {
+  return (
+    <span
+      title={title}
+      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-display text-[0.68rem] font-semibold tracking-wider uppercase ${tone} ${OVERLAY}`}
+    >
+      {children}
     </span>
   );
 }

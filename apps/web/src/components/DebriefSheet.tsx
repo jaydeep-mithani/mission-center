@@ -1,21 +1,31 @@
 import {
+  ENDLESS_ACTIVE_HINT,
   MISSION_STATUS_HINTS,
   MISSION_STATUS_LABELS,
+  PRE_ORDER_HINT,
+  allowedStatuses,
+  finishThreshold,
+  formatRelease,
+  isFinished,
   isOwned,
+  isReleased,
   projectDebriefAwards,
   reconcileMission,
+  ribbonProgress,
   type DebriefInput,
   type GameFormat,
   type MissionDto,
   type MissionStatus,
 } from "@mission-complete/core";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { timeZone } from "../lib/api";
-import { useDebrief, useRemoveMission } from "../lib/queries";
+import { formatHours } from "../lib/format";
+import { progressHint } from "../lib/progress";
+import { useDebrief, useGameIntel, useRemoveMission } from "../lib/queries";
 import { PlatformChip, StatusPill } from "./badges";
-import { FormatField, ProgressField, RatingField } from "./fields";
-import { GameCover } from "./GameCover";
-import { IconClose, IconStar } from "./icons";
+import { EndlessToggle, FavouriteField, FormatField, ProgressField, RatingField } from "./fields";
+import { GameIntel } from "./GameIntel";
+import { GameSheetHeader, ReleaseNotice } from "./GameSheetHeader";
 import { Sheet } from "./Sheet";
 import { Button, Choice, ErrorNotice } from "./ui";
 import { XpPreview } from "./XpPreview";
@@ -28,7 +38,7 @@ export interface DebriefTarget {
   openedAt: Date;
 }
 
-const OWNED_STATUSES = ["backlog", "active", "accomplished", "shelved"] as const;
+const OWNED_STATUSES = ["backlog", "active", "accomplished", "platinum", "shelved"] as const;
 
 /** Hours as typed: empty means "not set", anything else must be a number from 0 up. */
 function parseHours(text: string): number | null | "invalid" {
@@ -43,19 +53,33 @@ export function DebriefSheet({ target, onClose }: { target: DebriefTarget; onClo
   const { mission, openedAt } = target;
   const debrief = useDebrief();
   const remove = useRemoveMission();
+  const intel = useGameIntel(mission.game.id);
+  const ribbonHintId = useId();
 
-  const [status, setStatus] = useState<MissionStatus>(target.preset ?? mission.status);
+  const released = isReleased(mission.game, openedAt);
+  // A preset the game can't take yet, like "Start mission" on a pre-order, is ignored.
+  const presetAllowed =
+    target.preset !== undefined &&
+    allowedStatuses({ released, endless: mission.endless }).includes(target.preset);
+  const [status, setStatus] = useState<MissionStatus>(
+    presetAllowed && target.preset ? target.preset : mission.status,
+  );
   const [progress, setProgress] = useState(mission.progress);
   const [hours, setHours] = useState(mission.hoursPlayed?.toString() ?? "");
   const [rating, setRating] = useState(mission.rating);
   const [favourite, setFavourite] = useState(mission.favourite);
   const [format, setFormat] = useState<GameFormat | null>(mission.format);
+  const [endless, setEndless] = useState(mission.endless);
   const [note, setNote] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
 
-  const after = reconcileMission({ status, progress });
+  const threshold = finishThreshold(mission.game);
+  const after = reconcileMission({ status, progress }, { threshold, endless });
+  // Platinum picked as the status holds progress at 100%. Dragging to 100% can still be undone.
+  const locked = status === "platinum";
   const owned = isOwned(after.status);
   const hoursPlayed = parseHours(hours);
+  const allowed = allowedStatuses({ released, endless });
 
   const changes: DebriefInput = {};
   if (after.status !== mission.status) changes.status = after.status;
@@ -65,6 +89,7 @@ export function DebriefSheet({ target, onClose }: { target: DebriefTarget; onClo
   if (rating !== mission.rating) changes.rating = rating;
   if (favourite !== mission.favourite) changes.favourite = favourite;
   if (owned && format !== mission.format) changes.format = format;
+  if (endless !== mission.endless) changes.endless = endless;
   if (note.trim()) changes.note = note.trim();
   const hasChanges = Object.keys(changes).length > 0;
 
@@ -74,30 +99,74 @@ export function DebriefSheet({ target, onClose }: { target: DebriefTarget; onClo
       status: after.status,
       progress: after.progress,
       hoursPlayed: hoursPlayed === "invalid" ? mission.hoursPlayed : hoursPlayed,
+      endless,
     },
     openedAt,
     timeZone,
   );
 
-  // Keeps status and progress in step as the player moves either one.
+  // Keeps status and progress in step as the player moves either one. 100% is platinum.
   const changeProgress = (value: number) => {
     setProgress(value);
-    if (value === 100) setStatus("accomplished");
-    else if (value > 0 && (status === "backlog" || status === "wishlist")) setStatus("active");
+    if (value > 0 && (status === "backlog" || status === "wishlist")) setStatus("active");
+  };
+  const changeStatus = (value: MissionStatus) => {
+    setStatus(value);
+    // A game that isn't out has no progress, or a pre-order would read as started.
+    if (!released && !isFinished(value)) setProgress(0);
+    else if (value !== "platinum" && progress === 100) setProgress(90);
   };
 
-  const statusOptions = (
+  const choices = (
     mission.status === "wishlist" ? (["wishlist", ...OWNED_STATUSES] as const) : OWNED_STATUSES
-  ).map((value) => ({
+  ).filter(
+    // A status the game can't take is hidden, unless the mission already has it.
+    (value) => allowed.includes(value) || value === mission.status,
+  );
+  const statusOptions = choices.map((value) => ({
     value,
     label: value === "wishlist" ? "Target" : MISSION_STATUS_LABELS[value],
-    hint: MISSION_STATUS_HINTS[value],
+    hint:
+      value === "backlog" && !released
+        ? PRE_ORDER_HINT
+        : value === "active" && endless
+          ? ENDLESS_ACTIVE_HINT
+          : MISSION_STATUS_HINTS[value],
   }));
+
+  // Ribbons pay above the most hours ever logged.
+  const best = Math.max(mission.maxHoursPlayed, hoursPlayed === "invalid" ? 0 : (hoursPlayed ?? 0));
+  const { next: nextRibbon } = ribbonProgress(best);
 
   const submit = () => {
     if (!hasChanges || hoursPlayed === "invalid") return;
     debrief.mutate({ missionId: mission.id, debrief: changes }, { onSuccess: onClose });
   };
+
+  const hoursField = (
+    <label className="block">
+      <span className="hud-label">Hours played</span>
+      <input
+        type="number"
+        inputMode="decimal"
+        min={0}
+        step={0.5}
+        value={hours}
+        placeholder={endless ? "How many so far?" : "Optional"}
+        onChange={(event) => setHours(event.target.value)}
+        aria-invalid={hoursPlayed === "invalid"}
+        aria-describedby={endless ? ribbonHintId : undefined}
+        className="mt-2 w-full rounded-md border border-line bg-night px-3 py-2 tabular-nums aria-[invalid=true]:border-alert"
+      />
+      {endless && (
+        <span id={ribbonHintId} className="mt-2 block text-xs text-mute">
+          {nextRibbon
+            ? `Next service ribbon at ${formatHours(nextRibbon.hours)}: +${nextRibbon.xp} XP.`
+            : "Every service ribbon earned. Respect."}
+        </span>
+      )}
+    </label>
+  );
 
   return (
     <Sheet label={`Debrief: ${mission.game.name}`} onClose={onClose}>
@@ -107,74 +176,53 @@ export function DebriefSheet({ target, onClose }: { target: DebriefTarget; onClo
           submit();
         }}
       >
-        <header className="flex gap-4 border-b border-line p-5">
-          <GameCover
-            name={mission.game.name}
-            coverUrl={mission.game.coverUrl}
-            className="w-16 shrink-0"
-          />
-          <div className="min-w-0 flex-1">
-            <p className="hud-label text-signal">Debrief</p>
-            <h2 className="font-display text-xl leading-tight font-bold">{mission.game.name}</h2>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <PlatformChip platform={mission.platform} />
-              <StatusPill status={mission.status} />
-            </div>
+        <GameSheetHeader
+          eyebrow="Debrief"
+          name={mission.game.name}
+          coverUrl={mission.game.coverUrl}
+          heroUrl={intel.data?.heroUrl}
+          status={mission.status}
+          onClose={onClose}
+        >
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <PlatformChip platform={mission.platform} />
+            <StatusPill status={mission.status} />
           </div>
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            className="self-start rounded p-1 text-mute hover:text-ink"
-          >
-            <IconClose />
-          </button>
-        </header>
+        </GameSheetHeader>
 
         <div className="space-y-6 p-5">
+          {!released && <ReleaseNotice due={formatRelease(mission.game)} />}
+
           <Choice
             label={mission.status === "wishlist" ? "Did you get it?" : "Status"}
             value={after.status}
             options={statusOptions}
-            onChange={setStatus}
-            columns={statusOptions.length > 4 ? "grid-cols-2 sm:grid-cols-5" : undefined}
+            onChange={changeStatus}
+            columns="grid-cols-2 sm:grid-cols-3"
+            aside={owned && released && <EndlessToggle value={endless} onChange={setEndless} />}
           />
 
-          {owned && <ProgressField value={after.progress} onChange={changeProgress} />}
+          {/* Endless games have no progress, and games that aren't out have none yet. */}
+          {owned && !endless && released && (
+            <ProgressField
+              value={after.progress}
+              onChange={changeProgress}
+              min={after.status === "accomplished" ? threshold : 0}
+              locked={locked}
+              hint={progressHint(after, { locked, threshold, times: mission.game })}
+            />
+          )}
 
           {owned && (
             <div className="grid gap-6 sm:grid-cols-2">
-              <label className="block">
-                <span className="hud-label">Hours played</span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step={0.5}
-                  value={hours}
-                  placeholder="Optional"
-                  onChange={(event) => setHours(event.target.value)}
-                  aria-invalid={hoursPlayed === "invalid"}
-                  className="mt-2 w-full rounded-md border border-line bg-night px-3 py-2 tabular-nums aria-[invalid=true]:border-alert"
-                />
-              </label>
+              {released && hoursField}
               <FormatField value={format} onChange={setFormat} />
             </div>
           )}
 
           <div className="flex flex-wrap items-end justify-between gap-4">
             <RatingField value={rating} onChange={setRating} />
-            <button
-              type="button"
-              aria-pressed={favourite}
-              onClick={() => setFavourite(!favourite)}
-              className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm ${
-                favourite ? "border-xp/60 bg-xp/10 text-xp" : "border-line text-mute hover:text-ink"
-              }`}
-            >
-              <IconStar filled={favourite} />
-              Hall of Fame
-            </button>
+            <FavouriteField value={favourite} onChange={setFavourite} />
           </div>
 
           <label className="block">
@@ -193,13 +241,21 @@ export function DebriefSheet({ target, onClose }: { target: DebriefTarget; onClo
             awards={projected}
             empty={
               hasChanges
-                ? `XP pays for new ground: past your best of ${mission.maxProgress}%, a new status, or your first debrief today.`
-                : "Move the slider or pick a status to see what this pays."
+                ? endless
+                  ? "Endless games pay a service ribbon at each milestone of hours, and your first debrief of the day."
+                  : `XP pays for new ground: past your best of ${mission.maxProgress}%, a new status, or your first debrief today.`
+                : endless
+                  ? "Log your hours to see what this pays."
+                  : released
+                    ? "Move the slider or pick a status to see what this pays."
+                    : "Pick a status to see what this pays."
             }
           />
 
           {debrief.error && <ErrorNotice error={debrief.error} />}
           {remove.error && <ErrorNotice error={remove.error} />}
+
+          <GameIntel game={mission.game} intel={intel.data ?? null} loading={intel.isPending} />
         </div>
 
         <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-panel px-5 py-4">

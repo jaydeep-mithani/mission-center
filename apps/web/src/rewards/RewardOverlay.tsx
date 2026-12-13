@@ -1,7 +1,7 @@
 import { rankForLevel } from "@mission-complete/core";
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { MedalBadge, RankInsignia } from "../components/insignia";
+import { AchievementBadge, RankInsignia } from "../components/insignia";
 import { formatXp } from "../lib/format";
 import { rewardTimeline } from "../lib/celebrate";
 import { sfx } from "../lib/sound";
@@ -10,7 +10,8 @@ import type { Celebration } from "./RewardsProvider";
 
 /**
  * The full reward reveal for big moments: each award ticks in, the XP counts up, the bar fills
- * (and tops out on a level-up), medals flip in, and the next objective is waiting at the end.
+ * (and tops out on a level-up), achievements flip in, and the next one to aim for is waiting at
+ * the end.
  */
 export function RewardOverlay({
   celebration,
@@ -22,13 +23,13 @@ export function RewardOverlay({
   const { rewards } = celebration;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const levelUpRef = useRef<HTMLDivElement>(null);
-  const medalRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const achievementRefs = useRef<(HTMLDivElement | null)[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const reduceMotion = useReducedMotion() ?? false;
   const timeline = useMemo(() => rewardTimeline(rewards), [rewards]);
   const promoted = rewards.after.rank.id !== rewards.before.rank.id;
-  const objective = rewards.objectives[0];
+  const next = rewards.next[0];
   // The level shown above the bar, which steps up each time the bar tops out.
   const [shownLevel, setShownLevel] = useState(rewards.before.level);
 
@@ -66,10 +67,10 @@ export function RewardOverlay({
               reveal(levelUpRef.current);
             }),
           ]),
-      ...timeline.medals.map((medal, index) =>
-        at(medal.delay, () => {
-          sfx.medal();
-          reveal(medalRefs.current[index]);
+      ...timeline.achievements.map((entry, index) =>
+        at(entry.delay, () => {
+          sfx.achievement();
+          reveal(achievementRefs.current[index]);
         }),
       ),
       at(timeline.levelUp ?? timeline.bar.delay, () => {
@@ -129,7 +130,7 @@ export function RewardOverlay({
             <ul className="mt-5 space-y-2" aria-label="Rewards">
               {timeline.lines.map(({ award, delay }) => (
                 <motion.li
-                  key={award.kind}
+                  key={`${award.kind}:${award.label}`}
                   initial={{ opacity: 0, x: -14 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay, duration: 0.25 }}
@@ -200,43 +201,49 @@ export function RewardOverlay({
               </motion.div>
             )}
 
-            {timeline.medals.length > 0 && (
+            {timeline.achievements.length > 0 && (
               <div className="mt-5 grid gap-3" style={{ perspective: 800 }}>
-                {timeline.medals.map(({ medal, delay }, index) => (
+                {timeline.achievements.map(({ achievement, delay }, index) => (
                   <motion.div
-                    key={medal.id}
+                    key={achievement.id}
                     ref={(element) => {
-                      medalRefs.current[index] = element;
+                      achievementRefs.current[index] = element;
                     }}
                     initial={{ opacity: 0, rotateY: 90 }}
                     animate={{ opacity: 1, rotateY: 0 }}
                     transition={{ delay, type: "spring", stiffness: 220, damping: 16 }}
                     className="flex items-center gap-4 rounded-lg border border-medal/40 bg-medal/10 px-4 py-3"
                   >
-                    <MedalBadge tier={medal.tier} earned className="h-14 w-12 shrink-0" />
+                    <AchievementBadge
+                      tier={achievement.tier}
+                      earned
+                      className="h-14 w-12 shrink-0"
+                    />
                     <div className="min-w-0 flex-1">
-                      <p className="hud-label text-medal">Medal unlocked</p>
-                      <p className="font-display text-lg font-bold">{medal.name}</p>
-                      <p className="text-sm text-mute">{medal.description}</p>
+                      <p className="hud-label text-medal">Achievement unlocked</p>
+                      <p className="font-display text-lg font-bold">{achievement.name}</p>
+                      <p className="text-sm text-mute">{achievement.description}</p>
                     </div>
-                    <span className="font-display font-semibold text-xp">+{medal.xp} XP</span>
+                    <span className="shrink-0 font-display font-semibold text-xp">
+                      +{achievement.xp} XP
+                    </span>
                   </motion.div>
                 ))}
               </div>
             )}
 
             <motion.div ref={endRef} {...appear(timeline.end)} className="mt-6 space-y-4">
-              {objective && (
+              {next && (
                 <div className="rounded-lg border border-line bg-raised/60 px-4 py-3 text-sm">
-                  <p className="hud-label">Next objective</p>
+                  <p className="hud-label">Next achievement</p>
                   <p className="mt-1">
-                    <span className="font-display font-semibold">{objective.name}</span>
+                    <span className="font-display font-semibold">{next.name}</span>
                     <span className="text-mute">
                       {" "}
-                      · {objective.current}/{objective.target} · +{objective.xp} XP
+                      · {next.current}/{next.target} · +{next.xp} XP
                     </span>
                   </p>
-                  <p className="text-mute">{objective.description}</p>
+                  <p className="text-mute">{next.description}</p>
                 </div>
               )}
               <button

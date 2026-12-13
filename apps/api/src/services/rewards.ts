@@ -1,7 +1,7 @@
 import {
   levelInfo,
-  newlyEarnedMedals,
-  nextObjectives,
+  newlyEarnedAchievements,
+  nextAchievements,
   totalXp,
   type RewardsDto,
   type XpAward,
@@ -9,7 +9,7 @@ import {
 import { eq } from "drizzle-orm";
 import type { Player } from "../context";
 import type { Executor } from "../db";
-import { playerMedals, players, xpEvents } from "../db/schema";
+import { playerAchievements, players, xpEvents } from "../db/schema";
 import { playerStats } from "./stats";
 
 /**
@@ -41,8 +41,8 @@ interface GrantInput {
 }
 
 /**
- * Records the awards in the XP ledger, then checks for new medals, which pay XP of their own.
- * Call inside a transaction, after lockPlayer.
+ * Records the awards in the XP ledger, then checks for new achievements, which pay XP of their
+ * own. Call inside a transaction, after lockPlayer.
  */
 export async function grantRewards(tx: Executor, input: GrantInput): Promise<RewardsDto> {
   const { playerId, awards, now } = input;
@@ -60,31 +60,31 @@ export async function grantRewards(tx: Executor, input: GrantInput): Promise<Rew
   }
 
   const unlockedRows = await tx
-    .select({ medalId: playerMedals.medalId })
-    .from(playerMedals)
-    .where(eq(playerMedals.playerId, playerId));
-  const unlocked = new Set(unlockedRows.map((row) => row.medalId));
-  const stats = await playerStats(tx, playerId, input.timeZone, unlocked);
-  const medals = newlyEarnedMedals(stats, unlocked);
+    .select({ achievementId: playerAchievements.achievementId })
+    .from(playerAchievements)
+    .where(eq(playerAchievements.playerId, playerId));
+  const unlocked = new Set(unlockedRows.map((row) => row.achievementId));
+  const stats = await playerStats(tx, playerId, input.timeZone);
+  const earned = newlyEarnedAchievements(stats, unlocked);
 
-  if (medals.length > 0) {
+  if (earned.length > 0) {
     await tx
-      .insert(playerMedals)
-      .values(medals.map((medal) => ({ playerId, medalId: medal.id, unlockedAt: now })));
+      .insert(playerAchievements)
+      .values(earned.map(({ id }) => ({ playerId, achievementId: id, unlockedAt: now })));
     await tx.insert(xpEvents).values(
-      medals.map((medal) => ({
+      earned.map((achievement) => ({
         playerId,
         missionId: null,
-        kind: "medal" as const,
-        amount: medal.xp,
-        label: `Medal: ${medal.name}`,
+        kind: "achievement" as const,
+        amount: achievement.xp,
+        label: `Achievement: ${achievement.name}`,
         createdAt: now,
       })),
     );
-    for (const medal of medals) unlocked.add(medal.id);
+    for (const achievement of earned) unlocked.add(achievement.id);
   }
 
-  const xpGained = totalXp(awards) + medals.reduce((sum, medal) => sum + medal.xp, 0);
+  const xpGained = totalXp(awards) + earned.reduce((sum, achievement) => sum + achievement.xp, 0);
   const xpAfter = input.xpBefore + xpGained;
   if (xpGained !== 0) {
     await tx.update(players).set({ xp: xpAfter }).where(eq(players.id, playerId));
@@ -92,16 +92,17 @@ export async function grantRewards(tx: Executor, input: GrantInput): Promise<Rew
 
   return {
     awards,
-    medals: medals.map(({ id, name, description, tier, xp }) => ({
+    achievements: earned.map(({ id, name, description, category, tier, xp }) => ({
       id,
       name,
       description,
+      category,
       tier,
       xp,
     })),
     xpGained,
     before: levelInfo(input.xpBefore),
     after: levelInfo(xpAfter),
-    objectives: nextObjectives(stats, unlocked),
+    next: nextAchievements(stats, unlocked),
   };
 }

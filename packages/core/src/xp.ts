@@ -1,5 +1,5 @@
 import { daysBetween } from "./dates";
-import { hasStarted, type MissionProgress, type MissionStatus } from "./missions";
+import { hasStarted, isFinished, type MissionProgress, type MissionStatus } from "./missions";
 
 export const XP_EVENT_KINDS = [
   "mission_acquired",
@@ -11,10 +11,11 @@ export const XP_EVENT_KINDS = [
   "debrief",
   "accomplished",
   "long_haul",
-  "mastered",
+  "platinum",
   "cold_case",
   "tactical_retreat",
-  "medal",
+  "ribbon",
+  "achievement",
 ] as const;
 export type XpEventKind = (typeof XP_EVENT_KINDS)[number];
 
@@ -30,13 +31,41 @@ export const XP_VALUES = {
   accomplished: 100,
   longHaulPerHour: 5,
   longHaulCap: 150,
-  mastered: 150,
+  platinum: 150,
   coldCase: 75,
   tacticalRetreat: 5,
 } as const;
 
 /** Finishing a game that waited this long in the collection closes a cold case. */
 export const COLD_CASE_DAYS = 365;
+
+/**
+ * Endless games never finish, so they pay service ribbons for hours instead: one for each
+ * milestone, the first time the logged hours reach it. A campaign game pays about 500 XP from
+ * start to platinum; every ribbon together pays 550 at 1,000 hours.
+ */
+export const RIBBONS = [
+  { hours: 10, xp: 20 },
+  { hours: 25, xp: 30 },
+  { hours: 50, xp: 50 },
+  { hours: 100, xp: 75 },
+  { hours: 250, xp: 100 },
+  { hours: 500, xp: 125 },
+  { hours: 1000, xp: 150 },
+] as const;
+export type Ribbon = (typeof RIBBONS)[number];
+
+/** The ribbons between the most hours ever logged and the hours logged now. */
+export function ribbonsEarned(bestHours: number, hours: number | null): Ribbon[] {
+  return RIBBONS.filter((ribbon) => ribbon.hours > bestHours && ribbon.hours <= (hours ?? 0));
+}
+
+/** The next ribbon to aim for, and the one before it, to draw progress between them. */
+export function ribbonProgress(hours: number): { from: number; next: Ribbon | null } {
+  const next = RIBBONS.find((ribbon) => ribbon.hours > hours) ?? null;
+  const index = next ? RIBBONS.indexOf(next) : RIBBONS.length;
+  return { from: index > 0 ? (RIBBONS[index - 1]?.hours ?? 0) : 0, next };
+}
 
 export interface XpAward {
   kind: XpEventKind;
@@ -55,8 +84,8 @@ export function longHaulBonus(timeToBeatHours: number | null): number {
 }
 
 /**
- * Rewards for adding a game. Games added as already finished earn a smaller "service history"
- * reward: the big payouts are saved for play the player reports as it happens.
+ * Rewards for adding a game. Games added as already finished, platinum included, earn a smaller
+ * "service history" reward: the big payouts are saved for play reported as it happens.
  */
 export function awardsForNewMission(mission: MissionProgress): XpAward[] {
   if (mission.status === "wishlist") {
@@ -65,7 +94,7 @@ export function awardsForNewMission(mission: MissionProgress): XpAward[] {
   const awards: XpAward[] = [
     { kind: "mission_acquired", amount: XP_VALUES.missionAcquired, label: "Mission acquired" },
   ];
-  if (mission.status === "accomplished") {
+  if (isFinished(mission.status)) {
     awards.push({
       kind: "service_history",
       amount: XP_VALUES.serviceHistory,
@@ -91,10 +120,15 @@ export interface DebriefContext {
   before: MissionSnapshot & {
     /** The highest progress ever reported, so lowering and raising it again pays nothing. */
     maxProgress: number;
+    /** The most hours ever logged, so ribbons pay once. */
+    maxHoursPlayed: number;
     acquiredAt: Date | null;
   };
   /** The mission after the debrief, already reconciled. */
-  after: MissionSnapshot;
+  after: MissionSnapshot & {
+    /** Endless games pay ribbons for hours instead of progress. */
+    endless: boolean;
+  };
   /** XP kinds this mission has already paid out. Milestones pay once per mission. */
   claimed: ReadonlySet<XpEventKind>;
   /** Whether this mission already paid its daily debrief reward today. */
@@ -129,8 +163,8 @@ export function awardsForDebrief(context: DebriefContext): XpAward[] {
   }
 
   const finishedNow =
-    after.status === "accomplished" &&
-    before.status !== "accomplished" &&
+    isFinished(after.status) &&
+    !isFinished(before.status) &&
     !claimed.has("accomplished") &&
     !claimed.has("service_history");
   if (finishedNow) {
@@ -148,12 +182,23 @@ export function awardsForDebrief(context: DebriefContext): XpAward[] {
     }
   }
 
-  if (after.progress === 100 && before.maxProgress < 100) {
-    once("mastered", XP_VALUES.mastered, "Mastered: 100% complete");
+  // A game added at 100% has paid for service history, and already has a best of 100%.
+  if (after.status === "platinum" && before.maxProgress < 100) {
+    once("platinum", XP_VALUES.platinum, "Platinum: 100% complete");
   }
 
   if (after.status === "shelved" && before.status !== "shelved") {
     once("tactical_retreat", XP_VALUES.tacticalRetreat, "Tactical retreat");
+  }
+
+  if (after.endless && after.status !== "wishlist") {
+    for (const ribbon of ribbonsEarned(before.maxHoursPlayed, after.hoursPlayed)) {
+      awards.push({
+        kind: "ribbon",
+        amount: ribbon.xp,
+        label: `Service ribbon: ${ribbon.hours.toLocaleString("en")} hours`,
+      });
+    }
   }
 
   const reported =
