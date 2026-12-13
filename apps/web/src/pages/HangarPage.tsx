@@ -1,4 +1,5 @@
 import {
+  isFinished,
   PLATFORM_FAMILIES,
   PLATFORM_FAMILY_LABELS,
   type MissionDto,
@@ -13,23 +14,64 @@ import { MissionCard } from "../components/MissionCard";
 import { EmptyState, ErrorNotice, Skeleton } from "../components/ui";
 import { useMissions } from "../lib/queries";
 
+/**
+ * Briefed and Shelved are both games you own and aren't playing. The difference is whether you
+ * started: briefed games are still to start, shelved ones were started and put down.
+ */
 export const HANGAR_TABS = [
-  { id: "active", label: "Active", empty: "No missions in progress. Start one from Briefed." },
-  { id: "backlog", label: "Briefed", empty: "Games you own but haven't started land here." },
-  { id: "accomplished", label: "Accomplished", empty: "Finished games land here. Go get one." },
-  { id: "shelved", label: "Shelved", empty: "Nothing shelved. Knowing when to stop counts too." },
-  { id: "wishlist", label: "Targets", empty: "Games you want go here. Mark one from Acquire." },
-  { id: "favourites", label: "Hall of Fame", empty: "Star a game in its debrief to add it here." },
+  {
+    id: "active",
+    label: "Active",
+    about: "Games you're playing now, endless ones in your rotation included.",
+    empty: "No missions in progress. Start one from Briefed.",
+  },
+  {
+    id: "backlog",
+    label: "Briefed",
+    about: "Games you own but haven't started yet: your backlog, plus pre-orders.",
+    empty: "Nothing waiting. Games you own and haven't started land here.",
+  },
+  {
+    id: "accomplished",
+    label: "Accomplished",
+    about: "Games you finished. Platinum ones are 100% complete.",
+    empty: "Finished games land here. Go get one.",
+  },
+  {
+    id: "shelved",
+    label: "Shelved",
+    about: "Games you started, then put down. Pick one back up whenever you like.",
+    empty: "Nothing shelved. Knowing when to stop counts too.",
+  },
+  {
+    id: "wishlist",
+    label: "Targets",
+    about: "Games you want but don't own yet, released or not.",
+    empty: "Games you want go here. Mark one from Acquire.",
+  },
+  {
+    id: "favourites",
+    label: "Hall of Fame",
+    about: "Your favourites, starred from any game you own.",
+    empty: "Tap the star on any game you own to add it here.",
+  },
 ] as const;
 
 export type HangarTab = (typeof HANGAR_TABS)[number]["id"];
+
+/** Mission cards: two across on phones, up to five on wide screens. */
+export const CARD_GRID =
+  "grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5";
 
 export function parseHangarTab(value: unknown): HangarTab {
   return HANGAR_TABS.find((tab) => tab.id === value)?.id ?? "active";
 }
 
 function inTab(mission: MissionDto, tab: HangarTab): boolean {
-  return tab === "favourites" ? mission.favourite : mission.status === tab;
+  if (tab === "favourites") return mission.favourite;
+  // Platinum games are finished games too.
+  if (tab === "accomplished") return isFinished(mission.status);
+  return mission.status === tab;
 }
 
 export function HangarPage() {
@@ -105,6 +147,8 @@ export function HangarPage() {
         </div>
       </nav>
 
+      <p className="-mt-2 text-sm text-mute">{current.about}</p>
+
       {list.length > 0 && (
         <div className="flex flex-wrap items-center gap-3">
           <label className="relative min-w-56 flex-1 sm:max-w-xs">
@@ -145,9 +189,9 @@ export function HangarPage() {
       )}
 
       {missions.isPending ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {[0, 1, 2].map((key) => (
-            <Skeleton key={key} className="h-36" />
+        <div className={CARD_GRID}>
+          {[0, 1, 2, 3, 4].map((key) => (
+            <Skeleton key={key} className="aspect-[3/5]" />
           ))}
         </div>
       ) : missions.isError ? (
@@ -166,7 +210,7 @@ export function HangarPage() {
           {needle || family !== "all" ? "Nothing here matches that filter." : current.empty}
         </EmptyState>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className={CARD_GRID}>
           {shown.map((mission) => (
             <MissionCard
               key={mission.id}

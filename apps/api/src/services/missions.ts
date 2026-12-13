@@ -1,16 +1,23 @@
 import {
+  allowedStatuses,
   awardsForDebrief,
   awardsForNewMission,
+  finishThreshold,
+  formatRelease,
   hasStarted,
+  isFinished,
   isOwned,
+  isReleased,
   isSameLocalDay,
   levelInfo,
+  PRE_RELEASE_STATUSES,
   reconcileMission,
   totalXp,
   type Debrief,
   type DeletedMissionDto,
   type MissionDto,
   type MissionResultDto,
+  type MissionStatus,
   type NewMission,
   type XpEventKind,
 } from "@mission-complete/core";
@@ -32,7 +39,7 @@ interface Ledger {
 }
 
 /** Kinds that can pay more than once, so they never count as claimed. */
-const REPEATABLE: ReadonlySet<XpEventKind> = new Set(["progress", "debrief"]);
+const REPEATABLE: ReadonlySet<XpEventKind> = new Set(["progress", "debrief", "ribbon"]);
 
 const MISSING = "That mission isn't in your hangar.";
 
@@ -68,7 +75,11 @@ function toMissionDto(mission: MissionRow, game: GameRow, ledger: Ledger): Missi
       coverUrl: game.coverUrl,
       releaseYear: game.releaseYear,
       timeToBeatHours: game.timeToBeatHours,
+      mainStoryHours: game.mainStoryHours,
+      completionistHours: game.completionistHours,
       genres: game.genres,
+      releaseDate: game.releaseDate,
+      releasePrecision: game.releasePrecision,
     },
     platform: {
       id: mission.platformId,
@@ -77,9 +88,11 @@ function toMissionDto(mission: MissionRow, game: GameRow, ledger: Ledger): Missi
     },
     format: mission.format,
     status: mission.status,
+    endless: mission.endless ?? game.endless,
     progress: mission.progress,
     maxProgress: mission.maxProgress,
     hoursPlayed: mission.hoursPlayed,
+    maxHoursPlayed: mission.maxHoursPlayed,
     rating: mission.rating,
     favourite: mission.favourite,
     claimed: [...ledger.claimed],
@@ -105,6 +118,28 @@ export async function listMissions(db: Database, playerId: string): Promise<Miss
   );
 }
 
+/**
+ * Refuses a status the game doesn't allow: a game that isn't out can only be a target or a
+ * pre-order, and an endless game can't be finished.
+ */
+function checkStatus(game: GameRow, status: MissionStatus, endless: boolean, now: Date): void {
+  const released = isReleased(game, now);
+  if (allowedStatuses({ released, endless }).includes(status)) return;
+  if (!released) {
+    const due = formatRelease(game);
+    throw new ApiError(
+      422,
+      "not_released",
+      `${game.name} isn't out yet${due && due !== "TBA" ? ` (it's due ${due})` : ""}. Track it as a target or a pre-order for now.`,
+    );
+  }
+  throw new ApiError(
+    422,
+    "endless_game",
+    `${game.name} is tracked as an endless game, so there's no finish to reach. Log your hours instead.`,
+  );
+}
+
 interface RequestScope {
   player: Player;
   now: Date;
@@ -123,7 +158,13 @@ export async function createMission(
   if (!platform) {
     throw new ApiError(422, "unknown_platform", `${game.name} isn't listed on that platform.`);
   }
-  const state = reconcileMission(input);
+  const endless = input.endless ?? game.endless;
+  const state = reconcileMission(input, { threshold: finishThreshold(game), endless });
+  // Both the status asked for and the one it becomes: progress can start a game, and an endless
+  // game turns a finish into active.
+  for (const status of new Set([input.status, state.status])) {
+    checkStatus(game, status, endless, now);
+  }
   const started = hasStarted(state);
 
   return db.transaction(async (tx) => {
@@ -138,11 +179,13 @@ export async function createMission(
         platformFamily: platform.family,
         format: isOwned(state.status) ? input.format : null,
         status: state.status,
+        endless: input.endless ?? null,
         progress: state.progress,
         maxProgress: state.progress,
+        favourite: input.favourite,
         acquiredAt: isOwned(state.status) ? now : null,
         startedAt: started ? now : null,
-        accomplishedAt: state.status === "accomplished" ? now : null,
+        accomplishedAt: isFinished(state.status) ? now : null,
         createdAt: now,
         updatedAt: now,
       })
@@ -175,10 +218,23 @@ export async function createMission(
 
 export async function debriefMission(
   db: Database,
+  catalog: CatalogProvider,
   missionId: string,
   input: Debrief,
   { player, now, timeZone }: RequestScope,
 ): Promise<MissionResultDto> {
+  // Starting a game checks its release date, which moves while a game is upcoming: bring an old
+  // copy of the game up to date first. Outside the transaction, since it can call the catalog.
+  if (input.status !== undefined || input.progress !== undefined) {
+    const [target] = await db
+      .select({ gameId: missions.gameId, status: missions.status })
+      .from(missions)
+      .where(and(eq(missions.id, missionId), eq(missions.playerId, player.id)));
+    if (target && PRE_RELEASE_STATUSES.includes(target.status)) {
+      await resolveGame(db, catalog, target.gameId, now);
+    }
+  }
+
   return db.transaction(async (tx) => {
     const xpBefore = await lockPlayer(tx, player);
     const [found] = await tx
@@ -199,20 +255,33 @@ export async function debriefMission(
 
     const ledger =
       (await ledgers(tx, eq(xpEvents.missionId, mission.id))).get(mission.id) ?? emptyLedger();
-    const after = reconcileMission({
-      status: input.status ?? mission.status,
-      progress: input.progress ?? mission.progress,
-    });
+    const endless = input.endless ?? mission.endless ?? game.endless;
+    const after = reconcileMission(
+      { status: input.status ?? mission.status, progress: input.progress ?? mission.progress },
+      { threshold: finishThreshold(game), endless },
+    );
+    // A game can keep a status it already has: only new ones are checked, as asked and as kept.
+    for (const status of new Set([input.status ?? mission.status, after.status])) {
+      if (status !== mission.status) checkStatus(game, status, endless, now);
+    }
     const hoursPlayed = input.hoursPlayed !== undefined ? input.hoursPlayed : mission.hoursPlayed;
+    // Only reports count as debriefs: a new status, progress or hours, or a field note. Starring
+    // or rating a game just updates it, so a quick star can't be tapped into achievements.
+    const reported =
+      after.status !== mission.status ||
+      after.progress !== mission.progress ||
+      hoursPlayed !== mission.hoursPlayed ||
+      Boolean(input.note);
     const awards = awardsForDebrief({
       before: {
         status: mission.status,
         progress: mission.progress,
         maxProgress: mission.maxProgress,
         hoursPlayed: mission.hoursPlayed,
+        maxHoursPlayed: mission.maxHoursPlayed,
         acquiredAt: mission.acquiredAt,
       },
-      after: { ...after, hoursPlayed },
+      after: { ...after, hoursPlayed, endless },
       claimed: ledger.claimed,
       debriefedToday: isSameLocalDay(ledger.lastDebriefRewardAt, now, timeZone),
       timeToBeatHours: game.timeToBeatHours,
@@ -224,36 +293,40 @@ export async function debriefMission(
       .update(missions)
       .set({
         status: after.status,
+        endless: input.endless ?? mission.endless,
         progress: after.progress,
         maxProgress: Math.max(mission.maxProgress, after.progress),
         hoursPlayed,
+        maxHoursPlayed: Math.max(mission.maxHoursPlayed, hoursPlayed ?? 0),
         rating: input.rating !== undefined ? input.rating : mission.rating,
         favourite: input.favourite ?? mission.favourite,
         format: owned ? (input.format !== undefined ? input.format : mission.format) : null,
         acquiredAt: mission.acquiredAt ?? (owned ? now : null),
         startedAt: mission.startedAt ?? (hasStarted(after) ? now : null),
-        accomplishedAt: mission.accomplishedAt ?? (after.status === "accomplished" ? now : null),
+        accomplishedAt: mission.accomplishedAt ?? (isFinished(after.status) ? now : null),
         updatedAt: now,
       })
       .where(eq(missions.id, mission.id))
       .returning();
     if (!updated) throw notFound(MISSING);
 
-    // Written before the rewards, because the medal rules count debriefs.
-    const [debrief] = await tx
-      .insert(debriefs)
-      .values({
-        missionId: mission.id,
-        playerId: player.id,
-        statusBefore: mission.status,
-        statusAfter: after.status,
-        progressBefore: mission.progress,
-        progressAfter: after.progress,
-        note: input.note || null,
-        xpAwarded: totalXp(awards),
-        createdAt: now,
-      })
-      .returning({ id: debriefs.id });
+    // Written before the rewards, because the achievement rules count debriefs.
+    const [debrief] = reported
+      ? await tx
+          .insert(debriefs)
+          .values({
+            missionId: mission.id,
+            playerId: player.id,
+            statusBefore: mission.status,
+            statusAfter: after.status,
+            progressBefore: mission.progress,
+            progressAfter: after.progress,
+            note: input.note || null,
+            xpAwarded: totalXp(awards),
+            createdAt: now,
+          })
+          .returning({ id: debriefs.id })
+      : [];
 
     const rewards = await grantRewards(tx, {
       playerId: player.id,
@@ -263,7 +336,7 @@ export async function debriefMission(
       now,
       timeZone,
     });
-    if (debrief && rewards.medals.length > 0) {
+    if (debrief && rewards.achievements.length > 0) {
       await tx
         .update(debriefs)
         .set({ xpAwarded: rewards.xpGained })
@@ -278,7 +351,7 @@ export async function debriefMission(
   });
 }
 
-/** Removes a mission along with the XP it earned. Medals stay: they're never taken back. */
+/** Removes a mission along with the XP it earned. Achievements stay: they're never taken back. */
 export async function deleteMission(
   db: Database,
   missionId: string,

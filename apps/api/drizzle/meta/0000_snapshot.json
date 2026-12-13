@@ -1,5 +1,5 @@
 {
-  "id": "27a9a121-a2a7-4c65-98e3-bd4f4375dcf2",
+  "id": "ed4c2b69-9fe1-4788-b741-0d77c403502d",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -198,6 +198,18 @@
         },
         "time_to_beat_hours": {
           "name": "time_to_beat_hours",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "main_story_hours": {
+          "name": "main_story_hours",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completionist_hours": {
+          "name": "completionist_hours",
           "type": "real",
           "primaryKey": false,
           "notNull": false
@@ -434,8 +446,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.player_medals": {
-      "name": "player_medals",
+    "public.player_achievements": {
+      "name": "player_achievements",
       "schema": "",
       "columns": {
         "player_id": {
@@ -444,8 +456,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "medal_id": {
-          "name": "medal_id",
+        "achievement_id": {
+          "name": "achievement_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -460,9 +472,9 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "player_medals_player_id_players_id_fk": {
-          "name": "player_medals_player_id_players_id_fk",
-          "tableFrom": "player_medals",
+        "player_achievements_player_id_players_id_fk": {
+          "name": "player_achievements_player_id_players_id_fk",
+          "tableFrom": "player_achievements",
           "tableTo": "players",
           "columnsFrom": [
             "player_id"
@@ -475,11 +487,11 @@
         }
       },
       "compositePrimaryKeys": {
-        "player_medals_player_id_medal_id_pk": {
-          "name": "player_medals_player_id_medal_id_pk",
+        "player_achievements_player_id_achievement_id_pk": {
+          "name": "player_achievements_player_id_achievement_id_pk",
           "columns": [
             "player_id",
-            "medal_id"
+            "achievement_id"
           ]
         }
       },

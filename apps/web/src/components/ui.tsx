@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useId, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 type Tone = "primary" | "xp" | "ghost" | "danger";
 
@@ -9,18 +9,17 @@ const TONES: Record<Tone, string> = {
   danger: "border border-alert/50 text-alert hover:bg-alert/10",
 };
 
+/** A button's classes, so links can look like buttons too. */
+export function buttonClass(tone: Tone = "ghost", className = ""): string {
+  return `inline-flex min-h-10 items-center justify-center gap-2 rounded-md px-4 py-2 font-display text-sm tracking-wider uppercase transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${TONES[tone]} ${className}`;
+}
+
 export function Button({
   tone = "ghost",
   className = "",
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: Tone }) {
-  return (
-    <button
-      type="button"
-      {...props}
-      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-md px-4 py-2 font-display text-sm tracking-wider uppercase transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${TONES[tone]} ${className}`}
-    />
-  );
+  return <button type="button" {...props} className={buttonClass(tone, className)} />;
 }
 
 export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
@@ -52,16 +51,25 @@ export function Choice<T extends string>({
   options,
   onChange,
   columns = "grid-cols-2 sm:grid-cols-4",
+  aside,
 }: {
   label: string;
   value: T;
   options: ChoiceOption<T>[];
   onChange: (value: T) => void;
   columns?: string;
+  /** A small control beside the label, for a setting that changes the options. */
+  aside?: ReactNode;
 }) {
+  const labelId = useId();
   return (
-    <fieldset>
-      <legend className="hud-label mb-2">{label}</legend>
+    <div role="group" aria-labelledby={labelId}>
+      <div className="mb-2 flex min-h-6 items-center justify-between gap-3">
+        <p id={labelId} className="hud-label">
+          {label}
+        </p>
+        {aside}
+      </div>
       <div className={`grid gap-2 ${columns}`}>
         {options.map((option) => {
           const selected = option.value === value;
@@ -85,7 +93,7 @@ export function Choice<T extends string>({
           );
         })}
       </div>
-    </fieldset>
+    </div>
   );
 }
 

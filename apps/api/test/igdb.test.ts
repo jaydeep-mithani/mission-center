@@ -1,8 +1,12 @@
+import type { GameMode } from "@mission-complete/core";
 import { describe, expect, it } from "vitest";
-import { IgdbCatalog, searchTerm } from "../src/catalog/igdb";
+import { IgdbCatalog, isEndless, searchTerm, type IgdbOptions } from "../src/catalog/igdb";
 import { CatalogUnavailableError } from "../src/catalog/provider";
 
 const TOKEN_URL = "https://id.twitch.tv/oauth2/token";
+const GAMES_URL = "https://api.igdb.com/v4/games";
+const MULTIQUERY_URL = "https://api.igdb.com/v4/multiquery";
+const POPULARITY_URL = "https://api.igdb.com/v4/popularity_primitives";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -19,14 +23,28 @@ const witcher = {
     { id: 48, name: "PlayStation 4" },
   ],
   genres: [{ name: "Role-playing (RPG)" }],
-  game_type: { type: "Main Game" },
+  game_type: 0,
 };
 
 const expansion = {
   id: 12503,
   name: "The Witcher 3: Wild Hunt - Blood and Wine",
-  game_type: { type: "Expansion" },
+  platforms: [{ id: 6, name: "PC (Microsoft Windows)" }],
+  game_type: 2,
 };
+
+/** A main game on PC, for tests that only care about ranking. */
+const game = (id: number, name: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  platforms: [{ id: 6, name: "PC (Microsoft Windows)" }],
+  game_type: 0,
+  ...extra,
+});
+
+const token = () => json({ access_token: "token-1", expires_in: 5_000_000 });
+/** True for the query that matches slugs, rather than IGDB's own search. */
+const isSlugQuery = (call: Call) => call.body.includes("slug ~");
 
 interface Call {
   url: string;
@@ -35,11 +53,15 @@ interface Call {
 }
 
 /** A stand-in for Twitch and IGDB that records every request. */
-function fakeIgdb(handle: (url: string, call: Call) => Response) {
+function fakeIgdb(
+  handle: (url: string, call: Call) => Response,
+  options: Partial<IgdbOptions> = {},
+) {
   const calls: Call[] = [];
   const catalog = new IgdbCatalog({
     clientId: "client-id",
     clientSecret: "client-secret",
+    ...options,
     fetch: (url, init = {}) => {
       const call = {
         url,
@@ -82,6 +104,12 @@ describe("IgdbCatalog", () => {
         ],
         genres: ["Role-playing (RPG)"],
         timeToBeatHours: null,
+        mainStoryHours: null,
+        completionistHours: null,
+        releaseDate: "2015-05-19",
+        releasePrecision: "day",
+        modes: [],
+        endless: false,
       },
     ]);
 
@@ -95,8 +123,80 @@ describe("IgdbCatalog", () => {
       authorization: "Bearer token-1",
     });
     expect(searchCall?.body).toMatch(
-      /^search "witcher 3"; fields .+; where version_parent = null;/,
+      /^search "witcher 3"; fields .+; where version_parent = null; limit \d+;$/,
     );
+    // A second query finds the most-rated games whose slug has every word.
+    expect(igdb.calls.filter(isSlugQuery).map((call) => call.body)).toEqual([
+      expect.stringMatching(
+        /^fields .+; where slug ~ \*"witcher"\* & slug ~ \*"3"\* & version_parent = null; sort total_rating_count desc; limit \d+;$/,
+      ),
+    ]);
+  });
+
+  it("ranks famous games above obscure matches and leaves out what can't be tracked", async () => {
+    const shooter = game(1, "Hades"); // A 1995 game nobody has rated
+    const roguelike = game(2, "Hades", { total_rating_count: 1823 });
+    const sequel = game(3, "Hades II", { total_rating_count: 187 });
+    const soundtrack = game(4, "Hades Soundtrack", { game_type: 13 }); // Pack / Addon
+    const announced = game(5, "Hades Remastered", { platforms: [] });
+    const shades = game(6, "Shades of Doom", { total_rating_count: 50 }); // "s-hades" in its slug
+    const igdb = fakeIgdb((url, call) => {
+      if (url === TOKEN_URL) return token();
+      // IGDB orders by how well the name matches, so the old shooter comes first.
+      return isSlugQuery(call)
+        ? json([roguelike, sequel, shades])
+        : json([shooter, soundtrack, announced, roguelike]);
+    });
+
+    const results = await igdb.catalog.search("hades");
+    expect(results.map((result) => result.id)).toEqual(["igdb:2", "igdb:3", "igdb:1"]);
+  });
+
+  it("finds half-typed words, in any order, through slugs", async () => {
+    const violet = game(1, "Pokémon Violet", { total_rating_count: 135 });
+    const dlc = game(2, "Pokémon Violet: The Teal Mask", { game_type: 2 });
+    const igdb = fakeIgdb((url, call) => {
+      if (url === TOKEN_URL) return token();
+      // IGDB's own search only matches whole words, so it finds nothing for "vio".
+      return isSlugQuery(call) ? json([violet, dlc]) : json([]);
+    });
+
+    const results = await igdb.catalog.search("Pokémon vio");
+    expect(results.map((result) => result.name)).toEqual(["Pokémon Violet"]);
+    expect(igdb.calls.find(isSlugQuery)?.body).toContain(
+      'where slug ~ *"pokemon"* & slug ~ *"vio"* &',
+    );
+  });
+
+  it("only uses IGDB's search when no word can appear in a slug", async () => {
+    const igdb = fakeIgdb((url) => (url === TOKEN_URL ? token() : json([witcher])));
+    expect(await igdb.catalog.search("ウィッチャー")).toHaveLength(1);
+    expect(igdb.count(GAMES_URL)).toBe(1);
+  });
+
+  it("matches names without accents or punctuation", async () => {
+    const igdb = fakeIgdb((url) =>
+      url === TOKEN_URL
+        ? token()
+        : json([
+            game(1, "Red Alert", { total_rating_count: 40 }),
+            game(2, "Pokémon: Red Version", { total_rating_count: 40 }),
+          ]),
+    );
+
+    const results = await igdb.catalog.search("pokemon red");
+    expect(results.map((result) => result.name)).toEqual(["Pokémon: Red Version", "Red Alert"]);
+
+    const apostrophes = fakeIgdb((url) =>
+      url === TOKEN_URL
+        ? token()
+        : json([game(3, "Creed: Rise to Glory"), game(4, "Assassin's Creed")]),
+    );
+    const creed = await apostrophes.catalog.search("assassins creed");
+    expect(creed.map((result) => result.name)).toEqual([
+      "Assassin's Creed",
+      "Creed: Rise to Glory",
+    ]);
   });
 
   it("reuses its token and caches searches", async () => {
@@ -110,7 +210,8 @@ describe("IgdbCatalog", () => {
     await igdb.catalog.search("zelda");
 
     expect(igdb.count(TOKEN_URL)).toBe(1);
-    expect(igdb.count("https://api.igdb.com/v4/games")).toBe(2);
+    // Two searches each, for the two different terms.
+    expect(igdb.count(GAMES_URL)).toBe(4);
   });
 
   it("gets a new token when IGDB rejects the old one", async () => {
@@ -130,18 +231,59 @@ describe("IgdbCatalog", () => {
     expect(igdb.calls.at(-1)?.headers.authorization).toBe("Bearer token-2");
   });
 
-  it("looks up a game with its time to beat", async () => {
+  it("waits and tries again when over IGDB's rate limit", async () => {
+    const waits: number[] = [];
+    const sleep = (ms: number) => {
+      waits.push(ms);
+      return Promise.resolve();
+    };
+    let searches = 0;
+    const igdb = fakeIgdb(
+      (url) => {
+        if (url === TOKEN_URL) return token();
+        searches += 1;
+        return searches === 1 ? json({ message: "Too Many Requests" }, 429) : json([witcher]);
+      },
+      { sleep },
+    );
+    expect(await igdb.catalog.search("witcher")).toHaveLength(1);
+    expect(waits).toEqual([300]);
+
+    const busy = fakeIgdb((url) => (url === TOKEN_URL ? token() : json([], 429)), { sleep });
+    await expect(busy.catalog.search("witcher")).rejects.toThrow("IGDB answered 429");
+    // Each of the two searches tries three times in all.
+    expect(busy.count(GAMES_URL)).toBe(6);
+  });
+
+  it("looks up a game with its play times", async () => {
     const igdb = fakeIgdb((url) => {
       if (url === TOKEN_URL) return json({ access_token: "token-1", expires_in: 5_000_000 });
-      if (url.endsWith("/game_time_to_beats")) return json([{ game_id: 1942, normally: 185_400 }]);
+      if (url.endsWith("/game_time_to_beats")) {
+        return json([{ game_id: 1942, hastily: 135_360, normally: 185_400, completely: 582_480 }]);
+      }
       return json([witcher]);
     });
 
     const game = await igdb.catalog.getGame("igdb:1942");
-    expect(game?.timeToBeatHours).toBe(51.5);
+    expect(game).toMatchObject({
+      timeToBeatHours: 51.5,
+      mainStoryHours: 37.6,
+      completionistHours: 161.8,
+    });
     expect(await igdb.catalog.getGame("sample:1")).toBeNull();
     expect(await igdb.catalog.getGame("igdb:1942")).toEqual(game);
-    expect(igdb.count("https://api.igdb.com/v4/games")).toBe(1);
+    expect(igdb.count(GAMES_URL)).toBe(1);
+  });
+
+  it("answers from one search when the other fails, without caching that", async () => {
+    const igdb = fakeIgdb((url, call) => {
+      if (url === TOKEN_URL) return token();
+      return isSlugQuery(call) ? json([], 500) : json([witcher]);
+    });
+
+    expect(await igdb.catalog.search("witcher")).toHaveLength(1);
+    await igdb.catalog.search("witcher");
+    expect(igdb.count(GAMES_URL)).toBe(4);
   });
 
   it("reports IGDB being down or refusing", async () => {
@@ -156,6 +298,263 @@ describe("IgdbCatalog", () => {
       url === TOKEN_URL ? json({ access_token: "token-1", expires_in: 5_000_000 }) : json([], 500),
     );
     await expect(refusing.catalog.search("witcher")).rejects.toThrow("IGDB answered 500");
+  });
+
+  it("knows when a game comes out, and how exact the date is", async () => {
+    const results = [
+      // "2028": IGDB keeps a year as its last day.
+      game(1, "Year Only", {
+        first_release_date: 1861833600,
+        release_dates: [{ date: 1861833600, date_format: 2 }],
+      }),
+      game(2, "Q3", {
+        first_release_date: 1822262400,
+        release_dates: [{ date: 1822262400, date_format: 5 }],
+      }),
+      game(3, "Announced", { release_dates: [{ date_format: 7 }, { date_format: 7 }] }),
+      game(4, "Rumored", { game_status: 7 }),
+      game(5, "Unknown"),
+    ];
+    const igdb = fakeIgdb((url, call) =>
+      url === TOKEN_URL ? token() : isSlugQuery(call) ? json([]) : json(results),
+    );
+    const releases = (await igdb.catalog.search("release")).map(
+      ({ name, releaseDate, releasePrecision }) => [name, releaseDate, releasePrecision],
+    );
+    expect(releases).toEqual([
+      ["Year Only", "2028-12-31", "year"],
+      ["Q3", "2027-09-30", "quarter"],
+      ["Announced", null, "tba"],
+      ["Rumored", null, "tba"],
+      ["Unknown", null, null],
+    ]);
+  });
+
+  it("guesses which games never end from their modes, genres and keywords", async () => {
+    const endless = (
+      modes: GameMode[],
+      extra: { id?: number; genres?: string[]; keywords?: number[]; coopCampaign?: boolean } = {},
+    ) => isEndless({ id: 1, genres: [], keywords: [], coopCampaign: false, ...extra, modes });
+    expect(endless(["single", "multiplayer", "battle-royale"])).toBe(true);
+    expect(endless(["multiplayer", "mmo"])).toBe(true);
+    expect(endless(["multiplayer", "coop"], { genres: ["Strategy", "MOBA"] })).toBe(true);
+    // Valorant: multiplayer only.
+    expect(endless(["multiplayer"], { genres: ["Shooter"] })).toBe(true);
+    // It Takes Two is multiplayer only too, but it's a co-op campaign with an ending. Its
+    // sequel isn't marked as one yet, but co-op on one screen gives it away.
+    expect(endless(["multiplayer", "coop", "split-screen"], { coopCampaign: true })).toBe(false);
+    expect(endless(["multiplayer", "coop", "split-screen"])).toBe(false);
+    // Sea of Thieves: online co-op only, and no end.
+    expect(endless(["multiplayer", "coop"], { genres: ["Adventure"] })).toBe(true);
+    // A single-player mode usually means there's an ending...
+    expect(endless(["single", "multiplayer"], { genres: ["Shooter"] })).toBe(false);
+    // ...but not for a game tagged as competitive, like Rocket League ("esports")...
+    expect(endless(["single", "multiplayer", "coop", "split-screen"], { keywords: [1655] })).toBe(
+      true,
+    );
+    // ...unless it has a story too: a shooter with ranked matches and a campaign.
+    expect(endless(["single", "multiplayer"], { keywords: [9360, 1379] })).toBe(false);
+    // Counter-Strike 2: IGDB lists its bot matches as single player, and a co-op campaign.
+    expect(endless(["single", "multiplayer"], { id: 242408, coopCampaign: true })).toBe(true);
+    expect(endless([])).toBe(false);
+
+    const igdb = fakeIgdb((url, call) =>
+      url === TOKEN_URL
+        ? token()
+        : isSlugQuery(call)
+          ? json([])
+          : json([
+              game(1, "Valorant", { game_modes: [2], genres: [{ name: "Shooter" }] }),
+              game(2, "Valorant Practice Tool", { game_modes: [1, 2], keywords: [9360] }),
+            ]),
+    );
+    const results = await igdb.catalog.search("valorant");
+    expect(results.map(({ name, modes, endless }) => [name, modes, endless])).toEqual([
+      ["Valorant", ["multiplayer"], true],
+      ["Valorant Practice Tool", ["single", "multiplayer"], true],
+    ]);
+    expect(igdb.calls.find((call) => call.url === GAMES_URL)?.body).toContain("keywords");
+  });
+
+  it("builds the lists and the search ideas from one multiquery and one lookup, then caches them", async () => {
+    const ranked = [
+      game(11, "Roblox", { total_rating_count: 474 }),
+      game(12, "Fortnite", { total_rating_count: 1038 }),
+      game(13, "Some DLC", { game_type: 1, total_rating_count: 500 }),
+      game(14, "Grand Theft Auto VI", { hypes: 1584 }),
+      game(15, "Obscure Quiz", { total_rating_count: 40 }),
+    ];
+    const igdb = fakeIgdb((url) => {
+      if (url === TOKEN_URL) return token();
+      if (url === MULTIQUERY_URL) {
+        return json([
+          { name: "popular", result: [{ game_id: 12 }, { game_id: 13 }, { game_id: 11 }] },
+          // Page visits, led by a page few players know.
+          { name: "visits", result: [{ game_id: 15 }, { game_id: 14 }, { game_id: 12 }] },
+          { name: "new", result: [game(21, "Fresh Release")] },
+          { name: "upcoming", result: [] },
+          {
+            name: "classics",
+            result: [game(31, "Old Favourite"), game(32, "Unplayable", { platforms: [] })],
+          },
+        ]);
+      }
+      // IGDB answers in its own order.
+      return json(ranked);
+    });
+    const now = new Date("2026-12-13T12:00:00Z");
+
+    const { shelves, trending } = await igdb.catalog.discover(now);
+    expect(shelves.map((shelf) => [shelf.id, shelf.games.map((entry) => entry.name)])).toEqual([
+      // In the popularity ranking's order, without the DLC. Empty lists are left out.
+      ["popular", ["Fortnite", "Roblox"]],
+      ["new", ["Fresh Release"]],
+      ["classics", ["Old Favourite"]],
+    ]);
+    // In the visits ranking's order, without the games few players have rated or followed.
+    expect(trending).toEqual([
+      { id: "igdb:14", name: "Grand Theft Auto VI" },
+      { id: "igdb:12", name: "Fortnite" },
+    ]);
+    const multiquery = igdb.calls.find((call) => call.url === MULTIQUERY_URL)?.body ?? "";
+    expect(multiquery).toContain('query popularity_primitives "popular"');
+    expect(multiquery).toContain("where popularity_type = 1;");
+    expect(multiquery).toContain(`first_release_date > ${Math.floor(now.getTime() / 1000)}`);
+    // Erotic games stay off the lists.
+    expect(multiquery).toContain("themes != (42)");
+    // Both rankings' games, in one lookup.
+    expect(igdb.calls.find((call) => call.url === GAMES_URL)?.body).toContain(
+      "where id = (12,13,11,15,14)",
+    );
+
+    await igdb.catalog.discover(now);
+    expect(igdb.count(MULTIQUERY_URL)).toBe(1);
+    expect(igdb.count(GAMES_URL)).toBe(1);
+  });
+
+  it("pages through a list, and through the popularity ranking", async () => {
+    const igdb = fakeIgdb((url, call) => {
+      if (url === TOKEN_URL) return token();
+      if (url === POPULARITY_URL) {
+        return json(Array.from({ length: 24 }, (_, index) => ({ game_id: 100 + index })));
+      }
+      if (call.body.includes("where id = ("))
+        return json([game(101, "Second"), game(100, "First")]);
+      // A short page is the end of the list.
+      return json([game(41, "Upcoming One"), game(42, "No Platforms", { platforms: [] })]);
+    });
+    const now = new Date("2026-12-13T12:00:00Z");
+
+    const popular = await igdb.catalog.browse("popular", 1, now);
+    expect(popular.games.map((entry) => entry.name)).toEqual(["First", "Second"]);
+    expect(popular.hasMore).toBe(true);
+    expect(igdb.calls.find((call) => call.url === POPULARITY_URL)?.body).toContain(
+      "limit 24; offset 24;",
+    );
+
+    const upcoming = await igdb.catalog.browse("upcoming", 0, now);
+    expect(upcoming).toMatchObject({ games: [{ name: "Upcoming One" }], hasMore: false });
+    expect(igdb.calls.at(-1)?.body).toContain("sort hypes desc; limit 24; offset 0;");
+
+    await igdb.catalog.browse("upcoming", 0, now);
+    expect(igdb.count(GAMES_URL)).toBe(2);
+  });
+
+  it("collects a game's trivia", async () => {
+    const igdb = fakeIgdb((url) =>
+      url === TOKEN_URL
+        ? token()
+        : json([
+            {
+              id: 135243,
+              summary: " A co-op adventure for two. ",
+              aggregated_rating: 89.6,
+              aggregated_rating_count: 15,
+              rating: 88.2,
+              rating_count: 1200,
+              involved_companies: [
+                { company: { name: "Hazelight Studios" }, developer: true, publisher: false },
+                { company: { name: "Electronic Arts" }, developer: false, publisher: true },
+              ],
+              game_engines: [{ name: "Unreal Engine 4" }],
+              collections: [
+                {
+                  name: "It Takes Two",
+                  games: [{ game_type: 0 }, { game_type: 3 }, { game_type: 0 }],
+                },
+              ],
+              keywords: [
+                { name: "the game awards - game of the year - winner" },
+                { name: "the game awards - best game direction - nominee" },
+                { name: "the game awards - best game direction - winner" },
+                { name: "the game awards - best narrative - nominee" },
+                { name: "the game awards - nominee" },
+                { name: "You can pet the dog" },
+                { name: "crowdfunding - kickstarter" },
+              ],
+              alternative_names: [
+                { name: "Project Twin", comment: "Working title" },
+                { name: "ITT", comment: "Acronym" },
+                { name: "雙人成行", comment: "Chinese title - traditional" },
+              ],
+              language_supports: [{ language: 7 }, { language: 7 }, { language: 12 }],
+              multiplayer_modes: [{ onlinemax: 2 }, {}],
+              similar_games: [
+                {
+                  id: 1,
+                  name: "A Way Out",
+                  cover: { image_id: "co1" },
+                  game_type: 0,
+                  platforms: [6],
+                },
+                { id: 2, name: "Some Bundle", game_type: 3, platforms: [6] },
+              ],
+              artworks: [
+                { image_id: "tall", width: 600, height: 800 },
+                { image_id: "wide", width: 3840, height: 1240 },
+              ],
+            },
+          ]),
+    );
+
+    const intel = await igdb.catalog.getIntel("igdb:135243");
+    expect(intel).toEqual({
+      id: "igdb:135243",
+      summary: "A co-op adventure for two.",
+      developers: ["Hazelight Studios"],
+      publishers: ["Electronic Arts"],
+      engines: ["Unreal Engine 4"],
+      series: { name: "It Takes Two", games: 2 },
+      criticScore: 90,
+      criticReviews: 15,
+      playerScore: 88,
+      playerRatings: 1200,
+      followers: 0,
+      awards: [
+        { award: "Game of the Year", won: true },
+        { award: "Best Game Direction", won: true },
+        { award: "Best Narrative", won: false },
+      ],
+      workingTitles: ["Project Twin"],
+      nicknames: ["ITT"],
+      languages: 2,
+      perspectives: [],
+      themes: [],
+      maxPlayers: 2,
+      crowdfunded: true,
+      petTheDog: true,
+      similar: [
+        {
+          id: "igdb:1",
+          name: "A Way Out",
+          coverUrl: "https://images.igdb.com/igdb/image/upload/t_cover_big/co1.jpg",
+        },
+      ],
+      heroUrl: "https://images.igdb.com/igdb/image/upload/t_screenshot_big/wide.jpg",
+    });
+    expect(await igdb.catalog.getIntel("igdb:135243")).toEqual(intel);
+    expect(igdb.count(GAMES_URL)).toBe(1);
+    expect(await igdb.catalog.getIntel("sample:1")).toBeNull();
   });
 
   it("keeps user input from breaking out of the query", () => {

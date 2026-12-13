@@ -1,4 +1,4 @@
-import { RANKS, type MedalTier } from "@mission-complete/core";
+import { RANKS, type AchievementTier } from "@mission-complete/core";
 import type { ReactNode } from "react";
 
 /** Points of a five-pointed star centred on (cx, cy). */
@@ -62,19 +62,19 @@ export function RankInsignia({ rankId, className = "" }: { rankId: string; class
   );
 }
 
-const TIER_CLASSES: Record<MedalTier, { ring: string; fill: string }> = {
+const TIER_CLASSES: Record<AchievementTier, { ring: string; fill: string }> = {
   bronze: { ring: "stroke-bronze", fill: "fill-bronze" },
   silver: { ring: "stroke-silver", fill: "fill-silver" },
   gold: { ring: "stroke-gold", fill: "fill-gold" },
 };
 
-/** A medal in its tier's colour, or greyed out while it's still to be earned. */
-export function MedalBadge({
+/** An achievement's medal in its tier's colour, or greyed out while it's still to be earned. */
+export function AchievementBadge({
   tier,
   earned,
   className = "",
 }: {
-  tier: MedalTier;
+  tier: AchievementTier;
   earned: boolean;
   className?: string;
 }) {

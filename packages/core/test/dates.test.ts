@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dayOfWeek, hasWeekendPair, localDateKey } from "../src/dates";
+import {
+  addDays,
+  dayOfWeek,
+  daysFrom,
+  hasWeekendPair,
+  localDateKey,
+  longestStreak,
+  startOfWeek,
+} from "../src/dates";
 import { isSameLocalDay } from "../src/projection";
 
 describe("dates", () => {
@@ -19,6 +27,17 @@ describe("dates", () => {
     expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
   });
 
+  it("finds the Monday a week starts on, and counts days between dates", () => {
+    // 2026-12-09 is a Wednesday; 2026-12-13 a Sunday.
+    expect(startOfWeek("2026-12-09")).toBe("2026-12-07");
+    expect(startOfWeek("2026-12-13")).toBe("2026-12-07");
+    expect(startOfWeek("2026-12-07")).toBe("2026-12-07");
+    expect(startOfWeek("2027-01-01")).toBe("2026-12-28");
+    expect(daysFrom("2026-12-07", "2026-12-09")).toBe(2);
+    expect(daysFrom("2026-12-09", "2026-12-07")).toBe(-2);
+    expect(daysFrom("2026-02-27", "2026-03-02")).toBe(3);
+  });
+
   it("spots a Saturday followed by its Sunday", () => {
     expect(hasWeekendPair(["2026-12-12", "2026-12-13"])).toBe(true);
     expect(hasWeekendPair(["2026-12-13", "2026-12-19"])).toBe(false);
@@ -32,5 +51,14 @@ describe("dates", () => {
     expect(isSameLocalDay(paidAt, now, "UTC")).toBe(true);
     expect(isSameLocalDay(paidAt, now, "Asia/Kolkata")).toBe(false);
     expect(isSameLocalDay(null, now, "UTC")).toBe(false);
+  });
+
+  it("finds the most days in a row, across month ends", () => {
+    expect(longestStreak([])).toBe(0);
+    expect(longestStreak(["2026-12-12"])).toBe(1);
+    expect(
+      longestStreak(["2026-11-30", "2026-12-01", "2026-12-01", "2026-12-02", "2026-12-04"]),
+    ).toBe(3);
+    expect(longestStreak(["2026-12-20", "2026-12-18", "2026-12-19", "2026-12-10"])).toBe(3);
   });
 });

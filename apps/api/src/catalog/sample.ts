@@ -1,9 +1,16 @@
-import { platformFamily, type CatalogGame } from "@mission-complete/core";
+import {
+  platformFamily,
+  type CatalogGame,
+  type DiscoverDto,
+  type DiscoverShelfId,
+  type GameIntelDto,
+  type ShelfPageDto,
+} from "@mission-complete/core";
 import { slugify, sortPlatforms, type CatalogProvider } from "./provider";
 
 /**
  * A small built-in catalog so the app runs without IGDB keys, and so tests don't need the network.
- * Platform ids follow IGDB's. It has no covers or play times: those come from IGDB.
+ * Platform ids follow IGDB's. It has no covers, play times, modes or intel: those come from IGDB.
  */
 
 const PLATFORMS = {
@@ -72,6 +79,9 @@ const GAMES: readonly [string, number, string[], PlatformKey[]][] = [
   ["Balatro", 2024, ["Card & Board Game", "Strategy", "Indie"], ["pc", "mac", "ps4", "ps5", "xone", "xsx", "switch", "android", "ios"]],
 ];
 
+/** Games that never end, which the sample marks by hand. */
+const ENDLESS = new Set(["Fortnite", "Rocket League"]);
+
 const SAMPLE_GAMES: readonly CatalogGame[] = GAMES.map(
   ([name, releaseYear, genres, platforms], index) => ({
     id: `sample:${index + 1}`,
@@ -85,8 +95,54 @@ const SAMPLE_GAMES: readonly CatalogGame[] = GAMES.map(
     ),
     genres,
     timeToBeatHours: null,
+    mainStoryHours: null,
+    completionistHours: null,
+    // Only the year is known, kept as the year's last day like IGDB does.
+    releaseDate: `${releaseYear}-12-31`,
+    releasePrecision: "year",
+    modes: [],
+    endless: ENDLESS.has(name),
   }),
 );
+
+const byName = (names: readonly string[]) =>
+  names.flatMap((name) => SAMPLE_GAMES.find((game) => game.name === name) ?? []);
+
+/** Hand-picked lists for Acquire. The sample has no upcoming games, so it has no such list. */
+const SHELVES: DiscoverDto["shelves"] = [
+  {
+    id: "popular",
+    games: byName([
+      "Fortnite",
+      "Minecraft",
+      "Grand Theft Auto V",
+      "Baldur's Gate 3",
+      "Stardew Valley",
+      "Elden Ring",
+      "Genshin Impact",
+      "Cyberpunk 2077",
+    ]),
+  },
+  {
+    id: "new",
+    games: [...SAMPLE_GAMES]
+      .sort((a, b) => (b.releaseYear ?? 0) - (a.releaseYear ?? 0))
+      .slice(0, 8),
+  },
+  {
+    id: "classics",
+    games: byName([
+      "The Legend of Zelda: Breath of the Wild",
+      "The Witcher 3: Wild Hunt",
+      "Red Dead Redemption 2",
+      "Portal 2",
+      "Persona 5 Royal",
+      "Hades",
+      "Outer Wilds",
+      "Disco Elysium",
+    ]),
+  },
+];
 
 const normalize = (text: string) => slugify(text).replace(/-/g, " ");
 
@@ -111,5 +167,19 @@ export class SampleCatalog implements CatalogProvider {
 
   getGame(id: string): Promise<CatalogGame | null> {
     return Promise.resolve(SAMPLE_GAMES.find((game) => game.id === id) ?? null);
+  }
+
+  discover(): Promise<Omit<DiscoverDto, "source">> {
+    return Promise.resolve({ shelves: SHELVES, trending: [] });
+  }
+
+  /** The sample's lists are short: one page each. */
+  browse(shelf: DiscoverShelfId, page: number): Promise<Omit<ShelfPageDto, "source" | "shelf">> {
+    const games = page === 0 ? (SHELVES.find((entry) => entry.id === shelf)?.games ?? []) : [];
+    return Promise.resolve({ games, hasMore: false });
+  }
+
+  getIntel(): Promise<GameIntelDto | null> {
+    return Promise.resolve(null);
   }
 }
