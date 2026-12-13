@@ -3,10 +3,15 @@
  * reused for typing on the client) and response shapes.
  */
 import { z } from "zod";
+import type {
+  AchievementCategory,
+  AchievementTier,
+  NextAchievement,
+  PlayerStats,
+} from "./achievements";
+import type { GameMode, ReleasePrecision } from "./games";
 import type { LevelInfo } from "./levels";
-import type { MedalTier, PlayerStats } from "./medals";
 import { GAME_FORMATS, MISSION_STATUSES, type GameFormat, type MissionStatus } from "./missions";
-import type { Objective } from "./objectives";
 import { PLATFORM_FAMILIES } from "./platforms";
 import type { XpAward, XpEventKind } from "./xp";
 
@@ -30,8 +35,20 @@ export interface CatalogGame {
   releaseYear: number | null;
   platforms: CatalogPlatform[];
   genres: string[];
-  /** How long the main game usually takes, when the catalog knows. */
+  /** How long the main game usually takes, when the catalog knows. Pays the long-haul bonus. */
   timeToBeatHours: number | null;
+  /** Hours for the main story alone, and for 100%. They set how far along a finished game is. */
+  mainStoryHours: number | null;
+  completionistHours: number | null;
+  /** The first release, "YYYY-MM-DD", and how exact it is. A game that isn't out can't be started. */
+  releaseDate: string | null;
+  releasePrecision: ReleasePrecision | null;
+  modes: GameMode[];
+  /**
+   * Whether the game plays on with no ending, like an online shooter or an MMO. A guess from its
+   * modes and genres: players can change it for their own copy.
+   */
+  endless: boolean;
 }
 
 export const catalogGameIdSchema = z
@@ -48,6 +65,9 @@ export const newMissionSchema = z.object({
   status: z.enum(MISSION_STATUSES).default("backlog"),
   progress: z.number().int().min(0).max(100).default(0),
   format: z.enum(GAME_FORMATS).nullable().default(null),
+  favourite: z.boolean().default(false),
+  /** Left out, it follows the catalog's guess. */
+  endless: z.boolean().optional(),
 });
 export type NewMissionInput = z.input<typeof newMissionSchema>;
 export type NewMission = z.output<typeof newMissionSchema>;
@@ -60,6 +80,7 @@ export const debriefSchema = z
     rating: z.number().int().min(1).max(5).nullable().optional(),
     favourite: z.boolean().optional(),
     format: z.enum(GAME_FORMATS).nullable().optional(),
+    endless: z.boolean().optional(),
     note: z.string().trim().max(500).optional(),
   })
   .refine((debrief) => Object.values(debrief).some((value) => value !== undefined), {
@@ -72,14 +93,28 @@ export interface MissionDto {
   id: string;
   game: Pick<
     CatalogGame,
-    "id" | "name" | "coverUrl" | "releaseYear" | "timeToBeatHours" | "genres" | "source"
+    | "id"
+    | "name"
+    | "coverUrl"
+    | "releaseYear"
+    | "timeToBeatHours"
+    | "mainStoryHours"
+    | "completionistHours"
+    | "genres"
+    | "source"
+    | "releaseDate"
+    | "releasePrecision"
   >;
   platform: CatalogPlatform;
   format: GameFormat | null;
   status: MissionStatus;
+  /** Whether this copy is tracked as an endless game: hours and ribbons, no progress or finish. */
+  endless: boolean;
   progress: number;
   maxProgress: number;
   hoursPlayed: number | null;
+  /** The most hours ever logged. Ribbons are only paid above it. */
+  maxHoursPlayed: number;
   rating: number | null;
   favourite: boolean;
   /** Milestone rewards this mission has already paid. */
@@ -93,21 +128,23 @@ export interface MissionDto {
   updatedAt: string;
 }
 
-export interface MedalDto {
+export interface AchievementDto {
   id: string;
   name: string;
   description: string;
-  tier: MedalTier;
+  category: AchievementCategory;
+  tier: AchievementTier;
   xp: number;
 }
 
 export interface RewardsDto {
   awards: XpAward[];
-  medals: MedalDto[];
+  achievements: AchievementDto[];
   xpGained: number;
   before: LevelInfo;
   after: LevelInfo;
-  objectives: Objective[];
+  /** What to aim for next, after these rewards. */
+  next: NextAchievement[];
 }
 
 export interface MissionResultDto {
@@ -124,13 +161,23 @@ export interface XpLogEntryDto {
   createdAt: string;
 }
 
+/** One week of play, Monday to Sunday in the player's time zone. */
+export interface ActivityWeekDto {
+  /** The Monday the week starts on, "YYYY-MM-DD". */
+  week: string;
+  xp: number;
+  debriefs: number;
+}
+
 export interface ProfileDto {
   callsign: string;
   level: LevelInfo;
   stats: PlayerStats;
-  medals: { id: string; unlockedAt: string }[];
-  objectives: Objective[];
+  achievements: { id: string; unlockedAt: string }[];
+  next: NextAchievement[];
   recentXp: XpLogEntryDto[];
+  /** The last 12 weeks, oldest first. */
+  activity: ActivityWeekDto[];
 }
 
 export interface HealthDto {
@@ -141,6 +188,92 @@ export interface HealthDto {
 export interface CatalogSearchDto {
   source: CatalogSource;
   results: CatalogGame[];
+}
+
+/** The lists Acquire shows before a search, in order. */
+export const DISCOVER_SHELVES = [
+  { id: "popular", title: "Popular right now", hint: "What players are in the middle of" },
+  { id: "new", title: "New arrivals", hint: "Out in the last two months" },
+  { id: "upcoming", title: "Most anticipated", hint: "Coming soon: mark them as targets" },
+  { id: "classics", title: "All-time greats", hint: "The best rated, ever" },
+] as const;
+export type DiscoverShelfId = (typeof DISCOVER_SHELVES)[number]["id"];
+
+/** A game to suggest as a search, by name. */
+export interface TrendingGameDto {
+  id: string;
+  name: string;
+}
+
+export interface DiscoverDto {
+  source: CatalogSource;
+  /** Shelves the catalog has games for. Empty ones are left out. */
+  shelves: { id: DiscoverShelfId; games: CatalogGame[] }[];
+  /** Games players are looking up right now, as search ideas. Empty when the catalog can't tell. */
+  trending: TrendingGameDto[];
+}
+
+/** How many games a page of a list holds, and how many pages a list can have. */
+export const SHELF_PAGE_SIZE = 24;
+export const SHELF_MAX_PAGES = 10;
+
+export const shelfParamsSchema = z.object({
+  shelf: z.enum(["popular", "new", "upcoming", "classics"] satisfies DiscoverShelfId[]),
+});
+
+export const shelfPageSchema = z.object({
+  page: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(SHELF_MAX_PAGES - 1)
+    .default(0),
+});
+
+/** One page of a list from Acquire, for the list's own page. */
+export interface ShelfPageDto {
+  source: CatalogSource;
+  shelf: DiscoverShelfId;
+  games: CatalogGame[];
+  /** Whether a next page has games. */
+  hasMore: boolean;
+}
+
+/**
+ * The trivia the catalog has about a game: who made it, what it won, what it was called before
+ * release, and games like it. Every field can be empty.
+ */
+export interface GameIntelDto {
+  id: string;
+  summary: string | null;
+  developers: string[];
+  publishers: string[];
+  engines: string[];
+  /** The series it belongs to, and how many games the series has. */
+  series: { name: string; games: number } | null;
+  /** Out of 100, with how many reviews or ratings it's from. */
+  criticScore: number | null;
+  criticReviews: number;
+  playerScore: number | null;
+  playerRatings: number;
+  /** Players following it before release. */
+  followers: number;
+  /** The Game Awards, won or nominated. */
+  awards: { award: string; won: boolean }[];
+  workingTitles: string[];
+  /** Short names players use, like "BotW". */
+  nicknames: string[];
+  languages: number;
+  perspectives: string[];
+  themes: string[];
+  /** The most players in one online match, when known. */
+  maxPlayers: number | null;
+  crowdfunded: boolean;
+  /** Yes, really: whether you can pet the dog. */
+  petTheDog: boolean;
+  similar: { id: string; name: string; coverUrl: string | null }[];
+  /** A wide piece of key art or a screenshot, for a backdrop. */
+  heroUrl: string | null;
 }
 
 export interface MissionListDto {

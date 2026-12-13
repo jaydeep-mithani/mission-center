@@ -48,6 +48,16 @@ export function addDays(dateKey: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** The Monday of the week a date falls in. */
+export function startOfWeek(dateKey: string): string {
+  return addDays(dateKey, -((dayOfWeek(dateKey) + 6) % 7));
+}
+
+/** Whole days from one date to another: 1 from Monday to Tuesday. */
+export function daysFrom(fromKey: string, toKey: string): number {
+  return Math.round((parseDateKey(toKey).getTime() - parseDateKey(fromKey).getTime()) / 86_400_000);
+}
+
 /** True when the dates include a Saturday and the Sunday right after it. */
 export function hasWeekendPair(dateKeys: Iterable<string>): boolean {
   const days = new Set(dateKeys);
@@ -55,6 +65,20 @@ export function hasWeekendPair(dateKeys: Iterable<string>): boolean {
     if (dayOfWeek(key) === 6 && days.has(addDays(key, 1))) return true;
   }
   return false;
+}
+
+/** The most days in a row among the dates: Friday, Saturday and Sunday make 3. */
+export function longestStreak(dateKeys: Iterable<string>): number {
+  // Date keys sort in calendar order.
+  const days = [...new Set(dateKeys)].sort();
+  let longest = 0;
+  let current = 0;
+  days.forEach((day, index) => {
+    const previous = days[index - 1];
+    current = previous !== undefined && addDays(previous, 1) === day ? current + 1 : 1;
+    longest = Math.max(longest, current);
+  });
+  return longest;
 }
 
 export function daysBetween(from: Date, to: Date): number {
