@@ -2,14 +2,31 @@ const numbers = new Intl.NumberFormat("en");
 
 export const formatXp = (xp: number) => numbers.format(xp);
 
+/** Names players use for platforms whose catalog names are long. */
+const SHORT_NAMES: Readonly<Record<string, string>> = {
+  "PC (Microsoft Windows)": "PC",
+  "PlayStation Portable": "PSP",
+  "PlayStation Vita": "PS Vita",
+  "Xbox Series X|S": "Xbox Series",
+  "Nintendo 64": "N64",
+  "Nintendo Entertainment System": "NES",
+  "Super Nintendo Entertainment System": "SNES",
+  "New Nintendo 3DS": "New 3DS",
+  "Family Computer": "Famicom",
+  "Family Computer Disk System": "Famicom Disk",
+  "Sega Mega Drive/Genesis": "Mega Drive",
+  "Sega Master System/Mark III": "Master System",
+  "TurboGrafx-16/PC Engine": "PC Engine",
+  "Commodore C64/128/MAX": "C64",
+  "3DO Interactive Multiplayer": "3DO",
+};
+
 /** "PC (Microsoft Windows)" → "PC", "PlayStation 5" → "PS5", "Nintendo Switch" → "Switch". */
 export function shortPlatformName(name: string): string {
-  return name
-    .replace(/^PC \(Microsoft Windows\)$/, "PC")
-    .replace(/^PlayStation (\d)$/, "PS$1")
-    .replace(/^PlayStation Vita$/, "PS Vita")
-    .replace(/^Xbox Series X\|S$/, "Xbox Series")
-    .replace(/^Nintendo (?=Switch|3DS|DS|64|GameCube|Entertainment System)/, "");
+  return (
+    SHORT_NAMES[name] ??
+    name.replace(/^PlayStation (\d)$/, "PS$1").replace(/^Nintendo (?=Switch|3DS|DS|GameCube)/, "")
+  );
 }
 
 export function formatHours(hours: number): string {

@@ -5,7 +5,8 @@ import { ErrorPage } from "./pages/ErrorPage";
 import { HangarPage, parseHangarTab } from "./pages/HangarPage";
 import { HqPage } from "./pages/HqPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { RecordPage } from "./pages/RecordPage";
+import { RecordPage, parseRecordView, type RecordView } from "./pages/RecordPage";
+import { ShelfPage } from "./pages/ShelfPage";
 
 const rootRoute = createRootRoute({ component: AppShell, notFoundComponent: NotFoundPage });
 
@@ -24,13 +25,29 @@ const acquireRoute = createRoute({
   component: AcquirePage,
 });
 
+const shelfRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/acquire/$shelf",
+  component: ShelfPage,
+});
+
 const recordRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/record",
   component: RecordPage,
+  validateSearch: (search: Record<string, unknown>): { view?: Exclude<RecordView, "stats"> } => {
+    const view = parseRecordView(search.view);
+    return view ? { view } : {};
+  },
 });
 
-const routeTree = rootRoute.addChildren([hqRoute, hangarRoute, acquireRoute, recordRoute]);
+const routeTree = rootRoute.addChildren([
+  hqRoute,
+  hangarRoute,
+  acquireRoute,
+  shelfRoute,
+  recordRoute,
+]);
 
 export const router = createRouter({
   routeTree,

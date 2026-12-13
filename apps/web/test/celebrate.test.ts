@@ -15,11 +15,11 @@ function rewards(
   const gained = awards.reduce((sum, award) => sum + award.amount, 0);
   return {
     awards,
-    medals: [],
+    achievements: [],
     xpGained: gained,
     before: levelInfo(xpBefore),
     after: levelInfo(xpBefore + gained),
-    objectives: [],
+    next: [],
     ...overrides,
   };
 }
@@ -31,14 +31,22 @@ describe("isBigMoment", () => {
     expect(isBigMoment(rewards([award("progress", 10), award("debrief", 5)], 120))).toBe(false);
   });
 
-  it("stops the player for finishes, level-ups and medals", () => {
+  it("stops the player for finishes, platinum, level-ups and achievements", () => {
     expect(isBigMoment(rewards([award("accomplished", 100)], 120))).toBe(true);
+    expect(isBigMoment(rewards([award("platinum", 150)], 120))).toBe(true);
     expect(isBigMoment(rewards([award("progress", 10)], 95))).toBe(true);
     expect(
       isBigMoment(
-        rewards([award("mission_acquired", 10)], 0, {
-          medals: [
-            { id: "first-contact", name: "First Contact", description: "", tier: "bronze", xp: 25 },
+        rewards([], 0, {
+          achievements: [
+            {
+              id: "first-star",
+              name: "First Star",
+              description: "",
+              category: "hall-of-fame",
+              tier: "bronze",
+              xp: 25,
+            },
           ],
         }),
       ),
@@ -51,8 +59,8 @@ describe("celebrationTitle", () => {
     expect(celebrationTitle(rewards([award("progress", 20), award("accomplished", 100)], 0))).toBe(
       "Mission complete",
     );
-    expect(celebrationTitle(rewards([award("mastered", 150), award("accomplished", 100)], 0))).toBe(
-      "Mastered",
+    expect(celebrationTitle(rewards([award("platinum", 150), award("accomplished", 100)], 0))).toBe(
+      "Platinum",
     );
     expect(celebrationTitle(rewards([award("progress", 5)], 0))).toBe("Debrief filed");
   });
@@ -77,15 +85,16 @@ describe("xpBarKeyframes", () => {
 });
 
 describe("rewardTimeline", () => {
-  it("shows the awards, then the bar, then medals, then the way forward", () => {
+  it("shows the awards, then the bar, then achievements, then the way forward", () => {
     const timeline = rewardTimeline(
       rewards([award("accomplished", 100), award("debrief", 5)], 20, {
-        medals: [
+        achievements: [
           {
             id: "mission-accomplished",
             name: "Mission Accomplished",
             description: "",
-            tier: "silver",
+            category: "campaigns",
+            tier: "bronze",
             xp: 50,
           },
         ],
@@ -94,12 +103,12 @@ describe("rewardTimeline", () => {
     const lastLine = timeline.lines.at(-1)?.delay ?? 0;
     expect(timeline.bar.delay).toBeGreaterThan(lastLine);
     expect(timeline.levelUp).toBeGreaterThan(timeline.bar.delay);
-    expect(timeline.medals[0]?.delay).toBeGreaterThan(timeline.levelUp ?? 0);
-    expect(timeline.end).toBeGreaterThan(timeline.medals[0]?.delay ?? 0);
+    expect(timeline.achievements[0]?.delay).toBeGreaterThan(timeline.levelUp ?? 0);
+    expect(timeline.end).toBeGreaterThan(timeline.achievements[0]?.delay ?? 0);
   });
 
-  it("steps through every level gained, and lands the last one before the medals", () => {
-    const timeline = rewardTimeline(rewards([award("mastered", 515)], 95));
+  it("steps through every level gained, and lands the last one before the achievements", () => {
+    const timeline = rewardTimeline(rewards([award("platinum", 515)], 95));
     expect(timeline.levelUps).toHaveLength(3);
     expect(timeline.levelUps).toEqual([...timeline.levelUps].sort((a, b) => a - b));
     expect(timeline.levelUp).toBe(timeline.levelUps.at(-1));

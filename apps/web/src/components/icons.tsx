@@ -92,3 +92,9 @@ export const IconClock = (props: IconProps) => (
     <path d="M12 7.5V12l3 2" />
   </Icon>
 );
+
+export const IconChevronDown = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="m6 9 6 6 6-6" />
+  </Icon>
+);

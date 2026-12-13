@@ -72,7 +72,7 @@ export const sfx = {
         tone(frequency, index * 0.09, 0.25, "triangle", 0.07),
       );
     }),
-  medal: () =>
+  achievement: () =>
     play(() => {
       [783.99, 987.77, 1174.66, 1567.98].forEach((frequency, index) =>
         tone(frequency, index * 0.07, 0.6, "sine", 0.06),

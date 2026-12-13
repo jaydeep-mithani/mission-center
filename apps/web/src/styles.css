@@ -14,9 +14,19 @@
   --color-signal: #39e6c8;
   --color-alert: #ff5d73;
   --color-medal: #c084fc;
+  --color-platinum: #a8e6ff;
   --color-bronze: #d9925a;
   --color-silver: #c6d0dc;
   --color-gold: #ffd257;
+
+  /*
+   * Chart colours, checked with the dataviz palette validator against the panel (#0e151e):
+   * single-series marks are the aqua dark step (6.1:1 on the panel), meter tracks a dim step of
+   * the same hue, gridlines one step off the panel.
+   */
+  --color-chart: #00a888;
+  --color-chart-track: #0c2d2f;
+  --color-chart-grid: #18222e;
 }
 
 @layer base {
@@ -120,6 +130,158 @@
   .reward-dialog::backdrop {
     background: radial-gradient(circle at 50% 40%, rgb(20 32 48 / 0.85), rgb(2 5 9 / 0.94));
     backdrop-filter: blur(4px);
+  }
+}
+
+/*
+ * Collectible cards (HoloCard). --px and --py are where the pointer is, from 0 to 1, set while
+ * a mouse is over the card. The card tilts toward it, a band of light slides across like a
+ * reflection, and a soft glare follows the pointer.
+ */
+@layer components {
+  .holo {
+    --px: 0.5;
+    --py: 0.5;
+    --lift: 1;
+    perspective: 1000px;
+  }
+
+  .holo[data-active] {
+    --lift: 1.035;
+  }
+
+  .holo-card {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 0.7rem;
+    background: var(--color-raised);
+    box-shadow:
+      0 0 0 1px var(--color-line),
+      0 12px 26px -14px rgb(0 0 0 / 0.9);
+    transform: rotateX(calc((0.5 - var(--py)) * 16deg)) rotateY(calc((var(--px) - 0.5) * 20deg))
+      scale(var(--lift));
+    transition:
+      transform 600ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      box-shadow 300ms ease;
+    will-change: transform;
+  }
+
+  .holo[data-active] .holo-card {
+    transition:
+      transform 90ms linear,
+      box-shadow 300ms ease;
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.14),
+      0 26px 40px -18px rgb(0 0 0 / 0.95);
+  }
+
+  /* Gloss at rest, like a printed card under a lamp. */
+  .holo-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(155deg, rgb(255 255 255 / 0.1), transparent 38%);
+  }
+
+  .holo-shine,
+  .holo-glare {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 300ms ease;
+  }
+
+  /* The reflection: a band of light that moves against the pointer. */
+  .holo-shine {
+    background: linear-gradient(
+      115deg,
+      transparent 34%,
+      rgb(255 255 255 / 0.04) 42%,
+      rgb(255 255 255 / 0.26) 48%,
+      rgb(255 255 255 / 0.04) 54%,
+      transparent 62%
+    );
+    background-size: 280% 280%;
+    background-position: calc(100% - var(--px) * 100%) calc(100% - var(--py) * 100%);
+    mix-blend-mode: screen;
+  }
+
+  .holo-glare {
+    background: radial-gradient(
+      farthest-corner circle at calc(var(--px) * 100%) calc(var(--py) * 100%),
+      rgb(255 255 255 / 0.32),
+      rgb(255 255 255 / 0.08) 28%,
+      transparent 62%
+    );
+    mix-blend-mode: overlay;
+  }
+
+  .holo[data-active] .holo-shine,
+  .holo[data-active] .holo-glare {
+    opacity: 1;
+  }
+
+  /* Finished: a gold edge. */
+  .holo[data-finish="gold"] .holo-card {
+    box-shadow:
+      0 0 0 1.5px rgb(255 210 87 / 0.75),
+      0 12px 28px -12px rgb(255 200 61 / 0.45);
+  }
+
+  /* Platinum: a silver edge and holographic foil that shifts with the light. */
+  .holo[data-finish="foil"] .holo-card {
+    box-shadow:
+      0 0 0 1.5px rgb(168 230 255 / 0.85),
+      0 12px 30px -12px rgb(168 230 255 / 0.5);
+  }
+
+  .holo[data-finish="foil"] .holo-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      125deg,
+      rgb(255 119 115) 0%,
+      rgb(255 237 95) 6%,
+      rgb(168 255 95) 12%,
+      rgb(131 255 247) 18%,
+      rgb(120 148 255) 24%,
+      rgb(216 117 255) 30%,
+      rgb(255 119 115) 36%
+    );
+    background-size: 400% 400%;
+    background-position: calc(var(--px) * 100%) calc(var(--py) * 100%);
+    mix-blend-mode: color-dodge;
+    opacity: 0.16;
+    transition: opacity 300ms ease;
+  }
+
+  .holo[data-finish="foil"][data-active] .holo-card::after {
+    opacity: 0.38;
+  }
+
+  /* The card shows keyboard focus, since its own edges clip the button's outline. */
+  .holo:has(:focus-visible) .holo-card {
+    outline: 2px solid var(--color-signal);
+    outline-offset: 3px;
+  }
+
+  .holo :focus-visible {
+    outline: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .holo-card,
+  .holo[data-active] .holo-card {
+    transform: none;
   }
 }
 
