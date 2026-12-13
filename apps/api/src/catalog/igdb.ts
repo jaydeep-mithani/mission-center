@@ -1,7 +1,22 @@
-import { platformFamily, type CatalogGame } from "@mission-complete/core";
+import {
+  DISCOVER_SHELVES,
+  SHELF_MAX_PAGES,
+  SHELF_PAGE_SIZE,
+  platformFamily,
+  type CatalogGame,
+  type DiscoverDto,
+  type DiscoverShelfId,
+  type ShelfPageDto,
+  type GameIntelDto,
+  type GameMode,
+  type ReleasePrecision,
+} from "@mission-complete/core";
+import { IMAGE_URL, OWN_GAME_TYPES, isTrackable } from "./igdb-common";
+import { INTEL_FIELDS, toGameIntel, type IgdbIntel } from "./igdb-intel";
 import {
   CatalogUnavailableError,
   TtlCache,
+  isoDate,
   slugify,
   sortPlatforms,
   type CatalogProvider,
@@ -10,38 +25,125 @@ import {
 /**
  * IGDB (https://api-docs.igdb.com), the catalog behind Mission Complete. It needs a Twitch app's
  * client id and secret, which are swapped for an app access token. IGDB allows 4 requests a second,
- * so searches and games are cached.
+ * so searches, games, lists and intel are cached.
  */
 
 const TOKEN_URL = "https://id.twitch.tv/oauth2/token";
 const API_URL = "https://api.igdb.com/v4";
-const COVER_URL = "https://images.igdb.com/igdb/image/upload/t_cover_big";
 const REQUEST_TIMEOUT_MS = 8_000;
+/** How long to wait before trying again when over IGDB's rate limit, doubled the second time. */
+const RATE_LIMIT_WAIT_MS = 300;
 const SEARCH_LIMIT = 20;
+
+/**
+ * Each search sends two queries, then ranks the results together:
+ * - IGDB's own search. It matches whole words in names and alternative names ("botw", "gta 5"),
+ *   but orders results by how well the name matches, so "zelda" can bury Breath of the Wild
+ *   under fan games.
+ * - The most-rated games whose slug contains every word typed. This finds half-typed words
+ *   ("pokemon vio") and words in any order, which IGDB's search misses.
+ */
+const BEST_MATCHES = 50;
+const POPULAR_MATCHES = 100;
+/** Words past this many are left out of the slug query, to keep it quick. */
+const MAX_SLUG_WORDS = 5;
 
 const GAME_FIELDS = [
   "name",
   "slug",
   "first_release_date",
+  "release_dates.date",
+  "release_dates.date_format",
+  "game_status",
   "cover.image_id",
   "platforms.name",
   "genres.name",
-  "game_type.type",
+  "game_modes",
+  "multiplayer_modes.campaigncoop",
+  "keywords",
+  "game_type",
 ].join(", ");
+/** Search and the discovery lists also ask for what ranks the results. */
+const RANKED_FIELDS = `${GAME_FIELDS}, total_rating_count, hypes`;
 
-/** Game types that aren't games of their own, kept out of search results. */
-const EXCLUDED_GAME_TYPES = new Set([
-  "dlc",
-  "dlc addon",
-  "addon",
-  "expansion",
-  "bundle",
-  "mod",
-  "episode",
-  "season",
-  "pack",
-  "update",
-  "fork",
+/** IGDB's date formats (/v4/date_formats), by how exact they are. */
+const DATE_PRECISIONS: Readonly<Record<number, ReleasePrecision>> = {
+  0: "day",
+  1: "month",
+  2: "year",
+  3: "quarter",
+  4: "quarter",
+  5: "quarter",
+  6: "quarter",
+  7: "tba",
+};
+/** Game statuses (/v4/game_statuses) of games that aren't out and may never be: cancelled, rumored. */
+const NEVER_RELEASED = new Set([6, 7]);
+
+/** IGDB's game modes (/v4/game_modes). */
+const GAME_MODES: Readonly<Record<number, GameMode>> = {
+  1: "single",
+  2: "multiplayer",
+  3: "coop",
+  4: "split-screen",
+  5: "mmo",
+  6: "battle-royale",
+};
+
+/** How many games each list on Acquire shows. */
+const SHELF_SIZE = 12;
+/** "New arrivals" goes back this far. */
+const NEW_ARRIVAL_DAYS = 60;
+/** IGDB's popularity types (/v4/popularity_types): its players playing a game now, and visits to a game's page. */
+const PLAYING_NOW = 3;
+const PAGE_VISITS = 1;
+/** "All-time greats" need this many ratings, so a handful of fans can't put a game there. */
+const CLASSIC_MIN_RATINGS = 1000;
+/** IGDB's theme for erotic games (/v4/themes). The lists and search ideas leave them out. */
+const EROTIC_THEME = 42;
+/**
+ * Search ideas come from the games whose pages get the most visits, which is the closest IGDB
+ * has to what players search for. Visits are easy to inflate, so ideas must also be games
+ * plenty of players know: rated or followed by at least this many.
+ */
+const TRENDING_MIN_FANS = 100;
+const TRENDING_SIZE = 5;
+/** Page visits to read for search ideas, since most of the top ones don't qualify. */
+const TRENDING_CANDIDATES = 60;
+/** What every game on a list is: a game of its own, with a cover, and not erotic. */
+const LISTABLE = `game_type = ${OWN_GAME_TYPES} & version_parent = null & cover != null & themes != (${EROTIC_THEME})`;
+
+/** IGDB keywords (/v4/keywords) that mark a game played against others, over and over. */
+const COMPETITIVE_KEYWORDS = new Set([
+  1655, // esports
+  38289, // e-sports
+  286, // competitive
+  46792, // competitive multiplayer
+  9360, // ranked match
+  25480, // online ranking
+  6502, // matchmaking
+  1247, // multiplayer online battle arena
+  58740, // battle pass
+  57382, // live service
+]);
+/** Keywords that mark a story to finish. They win over the competitive ones, as in Halo Infinite. */
+const STORY_KEYWORDS = new Set([
+  1379, // campaign
+  3906, // story mode
+  2426, // story rich
+  283, // story driven
+  4855, // branching storyline
+  5541, // non-linear storytelling
+]);
+/**
+ * Endless games whose IGDB data says otherwise: it lists their matches against bots as a
+ * single-player mode, or a co-op campaign they don't have, and they have no keywords to go on.
+ */
+const KNOWN_ENDLESS = new Set([
+  242408, // Counter-Strike 2
+  7360, // Rainbow Six Siege
+  111469, // Among Us
+  18866, // Dead by Daylight
 ]);
 
 interface IgdbGame {
@@ -49,16 +151,35 @@ interface IgdbGame {
   name: string;
   slug?: string;
   first_release_date?: number;
+  release_dates?: { date?: number; date_format?: number }[];
+  game_status?: number;
   cover?: { image_id?: string };
   platforms?: { id: number; name: string }[];
   genres?: { name: string }[];
-  game_type?: { type?: string };
+  game_modes?: number[];
+  multiplayer_modes?: { campaigncoop?: boolean }[];
+  keywords?: number[];
+  game_type?: number;
+  /** How many critics and players have rated it. */
+  total_rating_count?: number;
+  /** Follows before release, which stands in for ratings on upcoming games. */
+  hypes?: number;
 }
 
+/** Crowd-sourced play times, in seconds. */
 interface IgdbTimeToBeat {
   game_id: number;
-  /** Seconds to finish the main game at a normal pace. */
+  /** The main story, without extras. */
+  hastily?: number;
+  /** The main game at a normal pace, with some extras. */
   normally?: number;
+  /** Everything: 100%. */
+  completely?: number;
+}
+
+interface IgdbMultiqueryResult<T> {
+  name: string;
+  result: T[];
 }
 
 export interface IgdbOptions {
@@ -66,6 +187,7 @@ export interface IgdbOptions {
   clientSecret: string;
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export class IgdbCatalog implements CatalogProvider {
@@ -75,8 +197,12 @@ export class IgdbCatalog implements CatalogProvider {
   readonly #clientSecret: string;
   readonly #fetch: (input: string, init?: RequestInit) => Promise<Response>;
   readonly #now: () => number;
+  readonly #sleep: (ms: number) => Promise<void>;
   readonly #searches: TtlCache<CatalogGame[]>;
   readonly #games: TtlCache<CatalogGame | null>;
+  readonly #discovery: TtlCache<Omit<DiscoverDto, "source">>;
+  readonly #pages: TtlCache<Omit<ShelfPageDto, "source" | "shelf">>;
+  readonly #intel: TtlCache<GameIntelDto | null>;
   #token: { value: string; expiresAt: number } | null = null;
   #tokenRequest: Promise<string> | null = null;
 
@@ -86,8 +212,13 @@ export class IgdbCatalog implements CatalogProvider {
     // Wrapped so the global fetch is never called with a foreign `this`, which Workers reject.
     this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
     this.#now = options.now ?? Date.now;
+    this.#sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.#searches = new TtlCache(10 * 60_000, 500, this.#now);
     this.#games = new TtlCache(60 * 60_000, 1000, this.#now);
+    // The lists change slowly, and every visit to Acquire asks for them.
+    this.#discovery = new TtlCache(3 * 60 * 60_000, 1, this.#now);
+    this.#pages = new TtlCache(3 * 60 * 60_000, 40, this.#now);
+    this.#intel = new TtlCache(24 * 60 * 60_000, 500, this.#now);
   }
 
   async search(query: string): Promise<CatalogGame[]> {
@@ -97,40 +228,165 @@ export class IgdbCatalog implements CatalogProvider {
     const cached = this.#searches.get(key);
     if (cached) return cached;
 
-    // Asks for extra results because DLC and bundles are filtered out afterwards.
-    const games = await this.#query<IgdbGame[]>(
-      "games",
-      `search "${term}"; fields ${GAME_FIELDS}; where version_parent = null; limit ${SEARCH_LIMIT * 2};`,
-    );
-    const results = games
-      .filter(isTrackable)
+    const words = slugWords(term);
+    const slugMatch = words.map((word) => `slug ~ *"${word}"*`).join(" & ");
+    const [matches, popular] = await Promise.allSettled([
+      this.#query<IgdbGame[]>(
+        "games",
+        `search "${term}"; fields ${RANKED_FIELDS}; where version_parent = null; limit ${BEST_MATCHES};`,
+      ),
+      words.length === 0
+        ? Promise.resolve<IgdbGame[]>([])
+        : this.#query<IgdbGame[]>(
+            "games",
+            `fields ${RANKED_FIELDS}; where ${slugMatch} & version_parent = null; sort total_rating_count desc; limit ${POPULAR_MATCHES};`,
+          ),
+    ]);
+    if (matches.status === "rejected" && popular.status === "rejected") throw matches.reason;
+    const results = rankSearchResults(
+      term,
+      matches.status === "fulfilled" ? matches.value : [],
+      // A slug contains "hades" in "shades" too: keep names where each word starts a word.
+      popular.status === "fulfilled"
+        ? popular.value.filter((game) => startsEveryWord(normalizeName(game.name), words))
+        : [],
+    )
       .slice(0, SEARCH_LIMIT)
-      .map((game) => toCatalogGame(game, null));
-    this.#searches.set(key, results);
+      .map((game) => toCatalogGame(game));
+    // IGDB sometimes takes many seconds to answer. Results from one query beat an error, but
+    // they aren't cached, so the next search tries for the full set.
+    if (matches.status === "fulfilled" && popular.status === "fulfilled") {
+      this.#searches.set(key, results);
+    }
     return results;
   }
 
   async getGame(id: string): Promise<CatalogGame | null> {
-    const match = /^igdb:(\d+)$/.exec(id);
-    if (!match) return null;
+    const igdbId = parseId(id);
+    if (igdbId === null) return null;
     const cached = this.#games.get(id);
     if (cached !== undefined) return cached;
 
-    const igdbId = Number(match[1]);
     const [games, times] = await Promise.all([
       this.#query<IgdbGame[]>("games", `fields ${GAME_FIELDS}; where id = ${igdbId}; limit 1;`),
       this.#query<IgdbTimeToBeat[]>(
         "game_time_to_beats",
-        `fields game_id, normally; where game_id = ${igdbId}; limit 1;`,
+        `fields game_id, hastily, normally, completely; where game_id = ${igdbId}; limit 1;`,
       ),
     ]);
     const game = games[0];
-    const result = game ? toCatalogGame(game, times[0]?.normally ?? null) : null;
+    const result = game ? toCatalogGame(game, times[0]) : null;
     this.#games.set(id, result);
     return result;
   }
 
-  async #query<T>(endpoint: string, body: string, isRetry = false): Promise<T> {
+  /**
+   * Four lists and the search ideas in two requests: one multiquery for the two popularity
+   * rankings and the three lists IGDB can sort itself, then one for the ranked games, which
+   * the rankings only name by id.
+   */
+  async discover(now: Date): Promise<Omit<DiscoverDto, "source">> {
+    const cached = this.#discovery.get("discover");
+    if (cached) return cached;
+
+    // More than a list holds, since some turn out not to be trackable.
+    const candidates = SHELF_SIZE * 2;
+    const lists = await this.#query<IgdbMultiqueryResult<IgdbGame & { game_id?: number }>[]>(
+      "multiquery",
+      [
+        `query popularity_primitives "popular" { ${rankingQuery(PLAYING_NOW, candidates * 2, 0)} };`,
+        `query popularity_primitives "visits" { ${rankingQuery(PAGE_VISITS, TRENDING_CANDIDATES, 0)} };`,
+        ...SORTED_SHELVES.map(
+          (shelf) => `query games "${shelf}" { ${listQuery(shelf, now, candidates, 0)} };`,
+        ),
+      ].join("\n"),
+    );
+    const list = (name: string) => lists.find((entry) => entry.name === name)?.result ?? [];
+    const ids = (name: string) => list(name).flatMap((row) => (row.game_id ? [row.game_id] : []));
+    const popularIds = ids("popular");
+    const visitIds = ids("visits");
+    const ranked = await this.#lookup([...new Set([...popularIds, ...visitIds])]);
+
+    const shelves = DISCOVER_SHELVES.map(({ id }) => ({
+      id,
+      games: (id === "popular" ? inOrder(popularIds, ranked) : list(id))
+        .filter(isTrackable)
+        .slice(0, SHELF_SIZE)
+        .map((game) => toCatalogGame(game)),
+    })).filter((shelf) => shelf.games.length > 0);
+    const trending = inOrder(visitIds, ranked)
+      .filter((game) => isTrackable(game) && isWellKnown(game))
+      .slice(0, TRENDING_SIZE)
+      .map((game) => ({ id: `igdb:${game.id}`, name: game.name }));
+
+    const result = { shelves, trending };
+    this.#discovery.set("discover", result);
+    return result;
+  }
+
+  /** A page of one of the lists, in the same order as on Acquire. */
+  async browse(
+    shelf: DiscoverShelfId,
+    page: number,
+    now: Date,
+  ): Promise<Omit<ShelfPageDto, "source" | "shelf">> {
+    const key = `${shelf}:${page}`;
+    const cached = this.#pages.get(key);
+    if (cached) return cached;
+
+    const offset = page * SHELF_PAGE_SIZE;
+    let games: IgdbGame[];
+    let full: boolean;
+    if (shelf === "popular") {
+      const ranking = await this.#query<{ game_id?: number }[]>(
+        "popularity_primitives",
+        rankingQuery(PLAYING_NOW, SHELF_PAGE_SIZE, offset),
+      );
+      const ids = ranking.flatMap((row) => (row.game_id ? [row.game_id] : []));
+      games = inOrder(ids, await this.#lookup(ids));
+      full = ranking.length === SHELF_PAGE_SIZE;
+    } else {
+      games = await this.#query<IgdbGame[]>(
+        "games",
+        listQuery(shelf, now, SHELF_PAGE_SIZE, offset),
+      );
+      full = games.length === SHELF_PAGE_SIZE;
+    }
+
+    const result = {
+      games: games.filter(isTrackable).map((game) => toCatalogGame(game)),
+      hasMore: full && page < SHELF_MAX_PAGES - 1,
+    };
+    this.#pages.set(key, result);
+    return result;
+  }
+
+  /** Listable games by id. IGDB answers in its own order, so they come back by id. */
+  async #lookup(ids: readonly number[]): Promise<Map<number, IgdbGame>> {
+    if (ids.length === 0) return new Map();
+    const games = await this.#query<IgdbGame[]>(
+      "games",
+      `fields ${RANKED_FIELDS}; where id = (${ids.join(",")}) & ${LISTABLE}; limit ${ids.length};`,
+    );
+    return new Map(games.map((game) => [game.id, game]));
+  }
+
+  async getIntel(id: string): Promise<GameIntelDto | null> {
+    const igdbId = parseId(id);
+    if (igdbId === null) return null;
+    const cached = this.#intel.get(id);
+    if (cached !== undefined) return cached;
+
+    const [game] = await this.#query<IgdbIntel[]>(
+      "games",
+      `fields ${INTEL_FIELDS}; where id = ${igdbId}; limit 1;`,
+    );
+    const intel = game ? toGameIntel(game) : null;
+    this.#intel.set(id, intel);
+    return intel;
+  }
+
+  async #query<T>(endpoint: string, body: string, attempt = 1): Promise<T> {
     const token = await this.#accessToken();
     const response = await this.#request(`${API_URL}/${endpoint}`, {
       method: "POST",
@@ -143,9 +399,14 @@ export class IgdbCatalog implements CatalogProvider {
       body,
     });
     // Tokens can be revoked before they expire: get a new one and try once more.
-    if (response.status === 401 && !isRetry) {
+    if (response.status === 401 && attempt === 1) {
       this.#token = null;
-      return this.#query<T>(endpoint, body, true);
+      return this.#query<T>(endpoint, body, attempt + 1);
+    }
+    // IGDB allows 4 requests a second. Over that, wait a moment and try again, twice at most.
+    if (response.status === 429 && attempt <= 2) {
+      await this.#sleep(RATE_LIMIT_WAIT_MS * attempt);
+      return this.#query<T>(endpoint, body, attempt + 1);
     }
     if (!response.ok) {
       throw new CatalogUnavailableError(`IGDB answered ${response.status} for /${endpoint}.`);
@@ -197,6 +458,12 @@ export class IgdbCatalog implements CatalogProvider {
   }
 }
 
+/** The IGDB id in a catalog id ("igdb:1942"), or null for another catalog's id. */
+function parseId(id: string): number | null {
+  const match = /^igdb:(\d+)$/.exec(id);
+  return match ? Number(match[1]) : null;
+}
+
 /** Makes user input safe to put inside an Apicalypse string. */
 export function searchTerm(query: string): string {
   return query
@@ -206,18 +473,175 @@ export function searchTerm(query: string): string {
     .slice(0, 80);
 }
 
-function isTrackable(game: IgdbGame): boolean {
-  const type = game.game_type?.type?.toLowerCase().replace(/[_-]+/g, " ").trim();
-  return !type || !EXCLUDED_GAME_TYPES.has(type);
+/**
+ * The words of a search as they appear in IGDB slugs, which are lowercase ASCII without
+ * punctuation: "Assassin's Creed" has the slug "assassins-creed".
+ */
+function slugWords(term: string): string[] {
+  return normalizeName(term)
+    .split(" ")
+    .filter((word) => /^[a-z0-9]+$/.test(word))
+    .slice(0, MAX_SLUG_WORDS);
 }
 
-function toCatalogGame(game: IgdbGame, timeToBeatSeconds: number | null): CatalogGame {
+/**
+ * Puts the games players most likely mean first. Popularity counts most, then how closely the
+ * name matches, then IGDB's own order. Leaves out what can't be tracked.
+ */
+function rankSearchResults(
+  term: string,
+  matches: readonly IgdbGame[],
+  popular: readonly IgdbGame[],
+): IgdbGame[] {
+  const query = normalizeName(term);
+  const relevance = new Map(matches.map((game, index) => [game.id, 1 - index / matches.length]));
+  const candidates = new Map([...matches, ...popular].map((game) => [game.id, game]));
+  return [...candidates.values()]
+    .filter(isTrackable)
+    .map((game) => ({
+      game,
+      score:
+        popularity(game) +
+        nameMatch(normalizeName(game.name), query) +
+        0.3 * (relevance.get(game.id) ?? 0),
+    }))
+    .sort((a, b) => b.score - a.score)
+    .map(({ game }) => game);
+}
+
+/** About 0 for a game nobody has rated, 3 for a thousand ratings and 4 for ten thousand. */
+function popularity(game: IgdbGame): number {
+  return Math.log10(1 + (game.total_rating_count ?? 0) + (game.hypes ?? 0));
+}
+
+/** A bonus for a name that matches the search exactly, at its start, or word for word. */
+function nameMatch(name: string, query: string): number {
+  if (name === query) return 1;
+  if (name.startsWith(query)) return 0.5;
+  return startsEveryWord(name, query.split(" ")) ? 0.25 : 0;
+}
+
+/** Whether each word starts a word of the (normalized) name: "pokemon vio" for "pokemon violet". */
+function startsEveryWord(name: string, words: readonly string[]): boolean {
+  const nameWords = name.split(" ");
+  return words.every((word) => nameWords.some((nameWord) => nameWord.startsWith(word)));
+}
+
+/**
+ * Lowercase, without accents, apostrophes or other punctuation: "Pokémon: Red" becomes
+ * "pokemon red" and "Assassin's Creed" becomes "assassins creed".
+ */
+function normalizeName(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/** The lists IGDB can sort itself. "Popular" comes from a ranking instead. */
+const SORTED_SHELVES = ["new", "upcoming", "classics"] as const;
+
+/** The query for a page of a list IGDB can sort itself. */
+function listQuery(
+  shelf: (typeof SORTED_SHELVES)[number],
+  now: Date,
+  limit: number,
+  offset: number,
+): string {
+  const today = Math.floor(now.getTime() / 1000);
+  const where = {
+    new: `first_release_date > ${today - NEW_ARRIVAL_DAYS * 86_400} & first_release_date <= ${today}`,
+    upcoming: `first_release_date > ${today}`,
+    classics: `total_rating_count > ${CLASSIC_MIN_RATINGS}`,
+  }[shelf];
+  const sort = shelf === "classics" ? "total_rating desc" : "hypes desc";
+  return `fields ${RANKED_FIELDS}; where ${where} & ${LISTABLE}; sort ${sort}; limit ${limit}; offset ${offset};`;
+}
+
+/** The query for the games ranked highest by one of IGDB's popularity types. */
+function rankingQuery(type: number, limit: number, offset: number): string {
+  return `fields game_id; where popularity_type = ${type}; sort value desc; limit ${limit}; offset ${offset};`;
+}
+
+/** Games in a ranking's order, skipping the ones the lookup left out. */
+function inOrder(ids: readonly number[], games: ReadonlyMap<number, IgdbGame>): IgdbGame[] {
+  return ids.flatMap((id) => games.get(id) ?? []);
+}
+
+/** Rated or followed by enough players to be a game most players have heard of. */
+function isWellKnown(game: IgdbGame): boolean {
+  return Math.max(game.total_rating_count ?? 0, game.hypes ?? 0) >= TRENDING_MIN_FANS;
+}
+
+/** Seconds as hours, to one decimal place. */
+const hours = (seconds: number | undefined) => (seconds ? Math.round(seconds / 360) / 10 : null);
+
+/**
+ * When the game came out, or will. IGDB's first release date is the earliest one anywhere; how
+ * exact it is comes from the release it matches. A game with only "TBD" releases, or one that's
+ * rumored or cancelled, is announced without a date.
+ */
+function releaseOf(game: IgdbGame): Pick<CatalogGame, "releaseDate" | "releasePrecision"> {
+  const first = game.first_release_date;
+  if (first) {
+    const format = game.release_dates?.find((release) => release.date === first)?.date_format;
+    return { releaseDate: isoDate(first), releasePrecision: DATE_PRECISIONS[format ?? 0] ?? "day" };
+  }
+  const releases = game.release_dates ?? [];
+  const announced =
+    (releases.length > 0 && releases.every((release) => release.date === undefined)) ||
+    (game.game_status !== undefined && NEVER_RELEASED.has(game.game_status));
+  return { releaseDate: null, releasePrecision: announced ? "tba" : null };
+}
+
+/**
+ * A guess at whether a game never ends, from IGDB's game modes and keywords:
+ *
+ * 1. Battle royales, MMOs and MOBAs never end.
+ * 2. Single-player games end.
+ * 3. A multiplayer game with a co-op campaign or a story to finish ends, like It Takes Two or
+ *    Halo Infinite.
+ * 4. A multiplayer game tagged as competitive, like Rocket League ("esports", "ranked match"),
+ *    never ends.
+ * 5. Otherwise a game with no single-player mode never ends, unless it has co-op on one screen.
+ *
+ * IGDB lists practice against bots as a single-player mode, so step 4 and a short list of
+ * corrections catch competitive games that step 5 would miss. Players can change it either way.
+ */
+export function isEndless(game: {
+  id: number;
+  modes: readonly GameMode[];
+  genres: readonly string[];
+  keywords: readonly number[];
+  coopCampaign: boolean;
+}): boolean {
+  const { modes, keywords } = game;
+  if (KNOWN_ENDLESS.has(game.id)) return true;
+  if (modes.includes("mmo") || modes.includes("battle-royale")) return true;
+  if (game.genres.includes("MOBA")) return true;
+  if (!modes.includes("multiplayer")) return false;
+  if (game.coopCampaign || keywords.some((keyword) => STORY_KEYWORDS.has(keyword))) return false;
+  if (keywords.some((keyword) => COMPETITIVE_KEYWORDS.has(keyword))) return true;
+  // Co-op on one screen is a campaign for two. IGDB marks most of them, but often not until
+  // they're out.
+  const couchCoop = modes.includes("coop") && modes.includes("split-screen");
+  return !modes.includes("single") && !couchCoop;
+}
+
+/** Search results don't include play times: those come with the game's own lookup. */
+function toCatalogGame(game: IgdbGame, times?: IgdbTimeToBeat): CatalogGame {
+  const genres = (game.genres ?? []).map((genre) => genre.name);
+  const modes = (game.game_modes ?? []).flatMap((id) => GAME_MODES[id] ?? []);
+  const coopCampaign = game.multiplayer_modes?.some((mode) => mode.campaigncoop) ?? false;
   return {
     id: `igdb:${game.id}`,
     source: "igdb",
     name: game.name,
     slug: game.slug ?? slugify(game.name),
-    coverUrl: game.cover?.image_id ? `${COVER_URL}/${game.cover.image_id}.jpg` : null,
+    coverUrl: game.cover?.image_id ? `${IMAGE_URL}/t_cover_big/${game.cover.image_id}.jpg` : null,
     releaseYear: game.first_release_date
       ? new Date(game.first_release_date * 1000).getUTCFullYear()
       : null,
@@ -228,8 +652,18 @@ function toCatalogGame(game: IgdbGame, timeToBeatSeconds: number | null): Catalo
         family: platformFamily(platform.name),
       })),
     ),
-    genres: (game.genres ?? []).map((genre) => genre.name),
-    // Hours, to one decimal place.
-    timeToBeatHours: timeToBeatSeconds ? Math.round(timeToBeatSeconds / 360) / 10 : null,
+    genres,
+    timeToBeatHours: hours(times?.normally),
+    mainStoryHours: hours(times?.hastily),
+    completionistHours: hours(times?.completely),
+    ...releaseOf(game),
+    modes,
+    endless: isEndless({
+      id: game.id,
+      modes,
+      genres,
+      keywords: game.keywords ?? [],
+      coopCampaign,
+    }),
   };
 }

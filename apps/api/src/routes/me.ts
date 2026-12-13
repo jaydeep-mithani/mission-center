@@ -37,7 +37,7 @@ export const meRoutes = new Hono<AppEnv>()
     c.header("Cache-Control", "no-store");
   })
   .get("/", async (c) => {
-    return c.json<ProfileDto>(await getProfile(c.var.db, signedIn(c), c.var.timeZone));
+    return c.json<ProfileDto>(await getProfile(c.var.db, signedIn(c), c.var.now, c.var.timeZone));
   })
   .get("/missions", async (c) => {
     return c.json<MissionListDto>({ missions: await listMissions(c.var.db, signedIn(c).id) });
@@ -52,7 +52,13 @@ export const meRoutes = new Hono<AppEnv>()
     zValidator("json", debriefSchema, onInvalid),
     async (c) => {
       const { id } = c.req.valid("param");
-      const result = await debriefMission(c.var.db, id, c.req.valid("json"), scope(c));
+      const result = await debriefMission(
+        c.var.db,
+        c.var.catalog,
+        id,
+        c.req.valid("json"),
+        scope(c),
+      );
       return c.json<MissionResultDto>(result);
     },
   )

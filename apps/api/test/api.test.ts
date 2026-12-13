@@ -3,6 +3,8 @@ import type {
   CatalogGame,
   CatalogSearchDto,
   DeletedMissionDto,
+  DiscoverDto,
+  ShelfPageDto,
   MissionDto,
   MissionListDto,
   MissionResultDto,
@@ -22,7 +24,8 @@ afterAll(async () => {
 });
 
 const kinds = (result: MissionResultDto) => result.rewards.awards.map((award) => award.kind);
-const medalIds = (result: MissionResultDto) => result.rewards.medals.map((medal) => medal.id);
+const achievementIds = (result: MissionResultDto) =>
+  result.rewards.achievements.map((achievement) => achievement.id);
 
 async function addMission(call: Caller, body: Record<string, unknown>) {
   const response = await call<MissionResultDto>("POST", "/api/me/missions", body);
@@ -78,6 +81,34 @@ describe("health and catalog", () => {
     ]);
   });
 
+  it("lists games to browse, leaving out empty lists", async () => {
+    const response = await api.anonymous<DiscoverDto>("GET", "/api/catalog/discover");
+    expect(response.status).toBe(200);
+    expect(response.body.source).toBe("sample");
+    expect(response.body.shelves.map((shelf) => shelf.id)).toEqual(["popular", "new", "classics"]);
+    expect(response.body.shelves[0]?.games[0]?.name).toBe("Fortnite");
+    // The sample can't tell what players look up, so the app keeps its own search ideas.
+    expect(response.body.trending).toEqual([]);
+  });
+
+  it("pages through a list, and refuses lists and pages that don't exist", async () => {
+    const response = await api.anonymous<ShelfPageDto>("GET", "/api/catalog/discover/popular");
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ source: "sample", shelf: "popular", hasMore: false });
+    expect(response.body.games[0]?.name).toBe("Fortnite");
+    const next = await api.anonymous<ShelfPageDto>("GET", "/api/catalog/discover/popular?page=1");
+    expect(next.body.games).toEqual([]);
+    expect((await api.anonymous("GET", "/api/catalog/discover/trending")).status).toBe(400);
+    expect((await api.anonymous("GET", "/api/catalog/discover/new?page=10")).status).toBe(400);
+    expect((await api.anonymous("GET", "/api/catalog/discover/new?page=-1")).status).toBe(400);
+  });
+
+  it("has no trivia in the sample catalog", async () => {
+    const response = await api.anonymous("GET", "/api/catalog/games/sample:1/intel");
+    expect(response).toEqual({ status: 200, body: null });
+    expect((await api.anonymous("GET", "/api/catalog/games/nonsense/intel")).status).toBe(400);
+  });
+
   it("answers 404 for games the catalog doesn't have", async () => {
     expect((await api.anonymous("GET", "/api/catalog/games/sample:999")).status).toBe(404);
     expect((await api.anonymous("GET", "/api/catalog/games/nonsense")).status).toBe(400);
@@ -99,9 +130,13 @@ describe("players", () => {
       callsign: "Pilot rookie",
       level: { level: 1, xp: 0, rank: { title: "Recruit" } },
       stats: { missions: 0, owned: 0 },
-      medals: [],
+      achievements: [],
     });
-    expect(response.body.objectives[0]?.medalId).toBe("first-contact");
+    expect(response.body.next.map((achievement) => achievement.id)).toEqual([
+      "first-contact",
+      "boots-on-the-ground",
+      "first-report",
+    ]);
   });
 
   it("can't see or change each other's missions", async () => {
@@ -120,13 +155,14 @@ describe("adding missions", () => {
     expect(result.mission).toMatchObject({
       status: "backlog",
       progress: 0,
+      favourite: false,
       platform: { id: 6, name: "PC (Microsoft Windows)", family: "pc" },
       game: { id: "sample:1", name: "The Witcher 3: Wild Hunt" },
     });
     expect(result.rewards.awards).toEqual([
       { kind: "mission_acquired", amount: 10, label: "Mission acquired" },
     ]);
-    expect(medalIds(result)).toEqual(["first-contact"]);
+    expect(achievementIds(result)).toEqual(["first-contact"]);
     expect(result.rewards.xpGained).toBe(35);
     expect(result.rewards.after.xp).toBe(35);
   });
@@ -183,9 +219,9 @@ describe("debriefs", () => {
       { kind: "progress", amount: 30, label: "+30% progress" },
       { kind: "debrief", amount: 5, label: "Debrief filed" },
     ]);
-    expect(medalIds(first)).toEqual(["boots-on-the-ground"]);
+    expect(achievementIds(first)).toEqual(["boots-on-the-ground", "first-report"]);
     expect(first.rewards.before.level).toBe(1);
-    expect(first.rewards.after).toMatchObject({ xp: 115, level: 2 });
+    expect(first.rewards.after).toMatchObject({ xp: 140, level: 2 });
     expect(first.mission).toMatchObject({ status: "active", progress: 30, maxProgress: 30 });
 
     const second = await debrief(call, mission, { progress: 50 });
@@ -203,7 +239,7 @@ describe("debriefs", () => {
     api.setNow("2026-12-09T12:00:00Z");
 
     const profile = await call<ProfileDto>("GET", "/api/me");
-    expect(profile.body.level.xp).toBe(150);
+    expect(profile.body.level.xp).toBe(175);
     expect(profile.body.stats.debriefs).toBe(4);
     expect(profile.body.recentXp[0]).toMatchObject({ kind: "debrief", gameName: "Celeste" });
   });
@@ -218,22 +254,56 @@ describe("debriefs", () => {
     });
 
     const finished = await debrief(call, mission, { status: "accomplished", hoursPlayed: 61.5 });
+    // Finishing moves progress up to the game's finish threshold: its story is 25% of 100%.
+    expect(finished.mission).toMatchObject({ status: "accomplished", progress: 25 });
     expect(finished.rewards.awards).toEqual([
+      { kind: "progress", amount: 15, label: "+15% progress" },
       { kind: "accomplished", amount: 100, label: "Mission complete" },
       { kind: "long_haul", amount: 150, label: "Long haul: a 55-hour game" },
       { kind: "debrief", amount: 5, label: "Debrief filed" },
     ]);
-    expect(medalIds(finished)).toEqual(["mission-accomplished"]);
-    expect(finished.rewards.after).toMatchObject({ level: 3, rank: { title: "Cadet" } });
+    expect(achievementIds(finished)).toEqual([
+      "mission-accomplished",
+      "warm-up",
+      "tour-of-duty",
+      "marathon",
+      "party-leader",
+      "first-report",
+    ]);
+    expect(finished.rewards.after).toMatchObject({ level: 4, rank: { title: "Cadet" } });
     expect(finished.mission.accomplishedAt).not.toBeNull();
 
     await debrief(call, mission, { status: "active" });
     const again = await debrief(call, mission, { status: "accomplished" });
     expect(again.rewards.xpGained).toBe(0);
 
-    const mastered = await debrief(call, mission, { progress: 100 });
-    expect(kinds(mastered)).toEqual(["progress", "mastered"]);
-    expect(medalIds(mastered)).toEqual(["perfectionist"]);
+    const belowThreshold = await debrief(call, mission, { progress: 5 });
+    expect(belowThreshold.mission.progress).toBe(25);
+
+    const platinum = await debrief(call, mission, { progress: 100 });
+    expect(platinum.mission).toMatchObject({ status: "platinum", progress: 100 });
+    expect(kinds(platinum)).toEqual(["progress", "platinum"]);
+    expect(achievementIds(platinum)).toEqual(["perfectionist"]);
+  });
+
+  it("add finished games at their finish threshold, and platinum ones at 100%", async () => {
+    const call = api.as("historian");
+    const finished = await addMission(call, {
+      gameId: "sample:2",
+      platformId: 6,
+      status: "accomplished",
+    });
+    expect(finished.mission).toMatchObject({ status: "accomplished", progress: 25 });
+
+    const platinum = await addMission(call, {
+      gameId: "sample:1",
+      platformId: 6,
+      status: "platinum",
+    });
+    expect(platinum.mission).toMatchObject({ status: "platinum", progress: 100 });
+    // Games added as already done pay for service history, and don't count toward Perfectionist.
+    expect(kinds(platinum)).toEqual(["mission_acquired", "service_history"]);
+    expect(achievementIds(platinum)).not.toContain("perfectionist");
   });
 
   it("close cold cases for games that waited over a year", async () => {
@@ -243,8 +313,21 @@ describe("debriefs", () => {
     api.setNow("2026-12-09T12:00:00Z");
 
     const result = await debrief(call, mission, { status: "accomplished" });
-    expect(kinds(result)).toEqual(["mission_started", "accomplished", "cold_case", "debrief"]);
-    expect(medalIds(result)).toEqual(["boots-on-the-ground", "mission-accomplished", "cold-case"]);
+    expect(kinds(result)).toEqual([
+      "mission_started",
+      "progress",
+      "accomplished",
+      "cold_case",
+      "debrief",
+    ]);
+    expect(achievementIds(result)).toEqual([
+      "boots-on-the-ground",
+      "mission-accomplished",
+      "cold-case",
+      "leap-of-faith",
+      "indie-spirit",
+      "first-report",
+    ]);
   });
 
   it("turn a wishlist target into an owned game, and don't go back", async () => {
@@ -261,7 +344,7 @@ describe("debriefs", () => {
 
     const bought = await debrief(call, added.mission, { status: "backlog", format: "digital" });
     expect(kinds(bought)).toEqual(["target_acquired", "debrief"]);
-    expect(medalIds(bought)).toEqual(["target-acquired"]);
+    expect(achievementIds(bought)).toEqual(["target-acquired", "first-report"]);
     expect(bought.mission).toMatchObject({ status: "backlog", format: "digital" });
     expect(bought.mission.acquiredAt).not.toBeNull();
 
@@ -281,7 +364,33 @@ describe("debriefs", () => {
     });
     const result = await debrief(call, mission, { status: "shelved" });
     expect(kinds(result)).toEqual(["tactical_retreat", "debrief"]);
-    expect(medalIds(result)).toEqual(["tactical-retreat"]);
+    expect(achievementIds(result)).toEqual(["tactical-retreat", "first-report"]);
+  });
+
+  it("star and rate games without counting them as debriefs", async () => {
+    const call = api.as("fan");
+    const { mission } = await addMission(call, { gameId: "sample:9", platformId: 130 });
+
+    const starred = await debrief(call, mission, { favourite: true });
+    expect(starred.mission.favourite).toBe(true);
+    expect(starred.rewards.awards).toEqual([]);
+    expect(achievementIds(starred)).toEqual(["first-star"]);
+
+    await debrief(call, mission, { favourite: false });
+    await debrief(call, mission, { favourite: true });
+    await debrief(call, mission, { rating: 5 });
+    const profile = await call<ProfileDto>("GET", "/api/me");
+    expect(profile.body.stats).toMatchObject({ favourites: 1, rated: 1, debriefs: 0 });
+  });
+
+  it("add a game straight to the Hall of Fame", async () => {
+    const result = await addMission(api.as("devotee"), {
+      gameId: "sample:7",
+      platformId: 130,
+      favourite: true,
+    });
+    expect(result.mission.favourite).toBe(true);
+    expect(achievementIds(result)).toEqual(["first-contact", "first-star"]);
   });
 
   it("award Weekend Ops for a Saturday and Sunday in the player's own time zone", async () => {
@@ -301,7 +410,7 @@ describe("debriefs", () => {
       // 20:00 on Saturday in UTC is 01:30 on Sunday in India.
       api.setNow("2026-12-12T20:00:00Z");
       const sunday = await debrief(call, mission, { progress: 20 });
-      expect(medalIds(sunday).includes("weekend-ops")).toBe(expected);
+      expect(achievementIds(sunday).includes("weekend-ops")).toBe(expected);
     }
     api.setNow("2026-12-09T12:00:00Z");
   });
@@ -320,8 +429,173 @@ describe("debriefs", () => {
   });
 });
 
+describe("endless games", () => {
+  it("log hours instead of progress, with a ribbon at each milestone", async () => {
+    const call = api.as("squad");
+    // Fortnite never ends, by the catalog's guess.
+    const added = await addMission(call, { gameId: "sample:32", platformId: 6, status: "active" });
+    expect(added.mission).toMatchObject({ status: "active", endless: true, progress: 0 });
+    expect(achievementIds(added)).toContain("drop-zone");
+
+    const first = await debrief(call, added.mission, { hoursPlayed: 12 });
+    expect(first.rewards.awards).toEqual([
+      { kind: "ribbon", amount: 20, label: "Service ribbon: 10 hours" },
+      { kind: "debrief", amount: 5, label: "Debrief filed" },
+    ]);
+    // Taking hours back and adding them again doesn't pay twice.
+    const lower = await debrief(call, added.mission, { hoursPlayed: 8 });
+    expect(lower.rewards.awards).toEqual([]);
+    expect(lower.mission).toMatchObject({ hoursPlayed: 8, maxHoursPlayed: 12 });
+    const more = await debrief(call, added.mission, { hoursPlayed: 30 });
+    expect(more.rewards.awards).toEqual([
+      { kind: "ribbon", amount: 30, label: "Service ribbon: 25 hours" },
+    ]);
+    expect(achievementIds(more)).toContain("regular");
+
+    const profile = await call<ProfileDto>("GET", "/api/me");
+    expect(profile.body.stats).toMatchObject({
+      endlessGames: 1,
+      endlessStarted: 1,
+      endlessHours: 30,
+    });
+  });
+
+  it("can't be finished, unless the player says the game ends", async () => {
+    const call = api.as("completionist");
+    const { mission } = await addMission(call, { gameId: "sample:32", platformId: 6 });
+    for (const body of [{ status: "accomplished" }, { status: "platinum" }]) {
+      const refused = await call<ApiErrorBody>(
+        "POST",
+        `/api/me/missions/${mission.id}/debriefs`,
+        body,
+      );
+      expect(refused.status).toBe(422);
+      expect(refused.body.error).toEqual({
+        code: "endless_game",
+        message:
+          "Fortnite is tracked as an endless game, so there's no finish to reach. Log your hours instead.",
+      });
+    }
+    const asNew = await call<ApiErrorBody>("POST", "/api/me/missions", {
+      gameId: "sample:32",
+      platformId: 130,
+      status: "accomplished",
+    });
+    expect(asNew.status).toBe(422);
+
+    const ends = await debrief(call, mission, { endless: false, status: "accomplished" });
+    expect(ends.mission).toMatchObject({ endless: false, status: "accomplished" });
+    // Back to endless: a finished game becomes one in the rotation.
+    const rotation = await debrief(call, mission, { endless: true });
+    expect(rotation.mission).toMatchObject({ endless: true, status: "active", progress: 0 });
+    expect(rotation.mission.accomplishedAt).not.toBeNull();
+  });
+
+  it("are the player's call when adding a game", async () => {
+    const call = api.as("decider");
+    const minecraft = await addMission(call, { gameId: "sample:22", platformId: 6, endless: true });
+    expect(minecraft.mission.endless).toBe(true);
+    const rocketLeague = await addMission(call, {
+      gameId: "sample:33",
+      platformId: 6,
+      endless: false,
+      status: "accomplished",
+    });
+    expect(rocketLeague.mission).toMatchObject({ endless: false, status: "accomplished" });
+  });
+});
+
+describe("unreleased games", () => {
+  it("can only be targets or pre-orders", async () => {
+    const call = api.as("early-bird");
+    for (const body of [{ status: "accomplished" }, { status: "active" }, { progress: 10 }]) {
+      const refused = await call<ApiErrorBody>("POST", "/api/me/missions", {
+        gameId: "sample:900",
+        platformId: 6,
+        ...body,
+      });
+      expect(refused.status).toBe(422);
+      expect(refused.body.error).toEqual({
+        code: "not_released",
+        message:
+          "Untitled Sequel isn't out yet (it's due 2028). Track it as a target or a pre-order for now.",
+      });
+    }
+
+    const { mission } = await addMission(call, {
+      gameId: "sample:900",
+      platformId: 6,
+      status: "wishlist",
+    });
+    expect(mission.game).toMatchObject({ releaseDate: "2028-12-31", releasePrecision: "year" });
+    const preOrder = await debrief(call, mission, { status: "backlog", format: "digital" });
+    expect(preOrder.mission.status).toBe("backlog");
+    const early = await call<ApiErrorBody>("POST", `/api/me/missions/${mission.id}/debriefs`, {
+      status: "accomplished",
+    });
+    expect(early.status).toBe(422);
+
+    // Once it's out, it plays like any other game.
+    api.setNow("2029-01-01T12:00:00Z");
+    const launch = await debrief(call, mission, { status: "active", progress: 5 });
+    expect(launch.mission).toMatchObject({ status: "active", progress: 5 });
+    api.setNow("2026-12-09T12:00:00Z");
+  });
+
+  it("check the catalog for a new date before starting", async () => {
+    const call = api.as("insider");
+    const { mission } = await addMission(call, {
+      gameId: "sample:901",
+      platformId: 6,
+      status: "backlog",
+    });
+    // It came out early, but the saved copy is from today: the catalog isn't asked again yet.
+    api.catalog.setRelease("sample:901", { releaseDate: "2026-12-08", releasePrecision: "day" });
+    const refused = await call<ApiErrorBody>("POST", `/api/me/missions/${mission.id}/debriefs`, {
+      status: "active",
+    });
+    expect(refused.body.error.message).toBe(
+      "Shadow Drop isn't out yet (it's due Mar 2027). Track it as a target or a pre-order for now.",
+    );
+
+    api.setNow("2026-12-10T13:00:00Z");
+    const started = await debrief(call, mission, { status: "active" });
+    expect(started.mission.game).toMatchObject({
+      releaseDate: "2026-12-08",
+      releasePrecision: "day",
+    });
+    api.setNow("2026-12-09T12:00:00Z");
+  });
+});
+
+describe("activity", () => {
+  it("adds up XP and debriefs for each of the last 12 weeks, in the player's time zone", async () => {
+    for (const [player, timeZone, week] of [
+      ["night-owl-india", "Asia/Kolkata", "2026-12-07"],
+      ["night-owl-utc", "UTC", "2026-11-30"],
+    ] as const) {
+      const call = api.as(player, timeZone);
+      // A Wednesday, two weeks back.
+      api.setNow("2026-11-25T12:00:00Z");
+      const added = await addMission(call, { gameId: "sample:4", platformId: 6 });
+      // 20:00 on Sunday in UTC is 01:30 on Monday in India: a new week there.
+      api.setNow("2026-12-06T20:00:00Z");
+      const played = await debrief(call, added.mission, { progress: 10 });
+      api.setNow("2026-12-09T12:00:00Z");
+
+      const { body } = await call<ProfileDto>("GET", "/api/me");
+      expect(body.activity).toHaveLength(12);
+      expect(body.activity[0]?.week).toBe("2026-09-21");
+      expect(body.activity.filter((entry) => entry.xp > 0)).toEqual([
+        { week: "2026-11-23", xp: added.rewards.xpGained, debriefs: 0 },
+        { week, xp: played.rewards.xpGained, debriefs: 1 },
+      ]);
+    }
+  });
+});
+
 describe("removing missions", () => {
-  it("removes the mission's XP but keeps medals", async () => {
+  it("removes the mission's XP but keeps achievements", async () => {
     const call = api.as("tidy");
     await addMission(call, { gameId: "sample:1", platformId: 6 });
     const { mission } = await addMission(call, { gameId: "sample:4", platformId: 6 });
@@ -332,7 +606,9 @@ describe("removing missions", () => {
     expect((await call("DELETE", `/api/me/missions/${mission.id}`)).status).toBe(404);
 
     const profile = await call<ProfileDto>("GET", "/api/me");
-    expect(profile.body.medals.map((medal) => medal.id)).toEqual(["first-contact"]);
+    expect(profile.body.achievements.map((achievement) => achievement.id)).toEqual([
+      "first-contact",
+    ]);
     const list = await call<MissionListDto>("GET", "/api/me/missions");
     expect(list.body.missions.map((entry) => entry.game.name)).toEqual([
       "The Witcher 3: Wild Hunt",
