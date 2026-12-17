@@ -9,15 +9,17 @@ import { RankInsignia } from "../components/insignia";
 import { IntelDrop } from "../components/IntelDrop";
 import { MissionCard } from "../components/MissionCard";
 import { NextAchievements } from "../components/NextAchievements";
+import { GuestNotice } from "../components/SignIn";
 import { Button, ErrorNotice, Panel, SectionTitle, Skeleton, buttonClass } from "../components/ui";
 import { XpBar } from "../components/XpBar";
-import { formatXp, timeAgo } from "../lib/format";
-import { useMissions, useProfile } from "../lib/queries";
+import { firstName, formatXp, timeAgo } from "../lib/format";
+import { useMissions, useProfile, useSession } from "../lib/queries";
 import { suggestNextMission } from "../lib/suggest";
 import { nextSummary, xpSummary } from "../lib/summaries";
 import type { HangarTab } from "./HangarPage";
 
 export function HqPage() {
+  const session = useSession();
   const profile = useProfile();
   const missions = useMissions();
   const [debrief, setDebrief] = useState<DebriefTarget | null>(null);
@@ -54,7 +56,7 @@ export function HqPage() {
               {level.rank.title} · Level {level.level}
             </p>
             <p className="font-display text-3xl font-bold">
-              {list.length === 0 ? "Welcome" : "Welcome back"}, {callsign}
+              {list.length === 0 ? "Welcome" : "Welcome back"}, {firstName(callsign)}
             </p>
             <p className="text-sm text-mute">
               {formatXp(level.xp)} XP
@@ -66,6 +68,8 @@ export function HqPage() {
           <XpBar level={level} />
         </div>
       </Panel>
+
+      {session.data?.user.isAnonymous && list.length > 0 && <GuestNotice />}
 
       {list.length === 0 ? (
         <Briefing />

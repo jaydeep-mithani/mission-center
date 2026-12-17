@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatHours, shortPlatformName, timeAgo } from "../src/lib/format";
+import { firstName, formatHours, shortPlatformName, timeAgo } from "../src/lib/format";
 
 describe("format", () => {
   it.each([
@@ -18,6 +18,14 @@ describe("format", () => {
     ["Wii U", "Wii U"],
   ])("shortens %s to %s", (name, short) => {
     expect(shortPlatformName(name)).toBe(short);
+  });
+
+  it.each([
+    ["Ada Lovelace", "Ada"],
+    ["  Ada   King Lovelace ", "Ada"],
+    ["Guest", "Guest"],
+  ])("greets %j as %s", (name, first) => {
+    expect(firstName(name)).toBe(first);
   });
 
   it("formats hours", () => {
