@@ -1,7 +1,7 @@
 {
   "name": "Mission Complete",
   "short_name": "Missions",
-  "description": "A game tracker that plays like a game: log what you play and earn XP, ranks and medals.",
+  "description": "A game tracker with XP, ranks and achievements. Log what you play, on any platform.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#070b10",

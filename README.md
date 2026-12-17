@@ -1,8 +1,8 @@
 # Mission Complete
 
-A game tracker that plays like a game. Log the games you own on PC, PlayStation, Xbox, Nintendo and mobile, go play, then come back and file a quick debrief. Every debrief pays XP, and XP earns levels, ranks and achievements.
+A game tracker with XP, ranks and achievements. Log the games you own on PC, PlayStation, Xbox, Nintendo and mobile, go play, then come back and file a quick debrief. Debriefs pay XP, and XP moves you up through levels and ranks.
 
-## How it plays
+## How it works
 
 1. **Acquire.** Search for any game and add it on the platform you own it on. Or mark it as a target, for your wishlist.
 2. **Play.** That's the mission.
