@@ -10,12 +10,18 @@ import { ShelfPage } from "./pages/ShelfPage";
 
 const rootRoute = createRootRoute({ component: AppShell, notFoundComponent: NotFoundPage });
 
-const hqRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: HqPage });
+const hqRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  component: HqPage,
+  staticData: { needsPlayer: true },
+});
 
 const hangarRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/hangar",
   component: HangarPage,
+  staticData: { needsPlayer: true },
   validateSearch: (search: Record<string, unknown>) => ({ tab: parseHangarTab(search.tab) }),
 });
 
@@ -35,6 +41,7 @@ const recordRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/record",
   component: RecordPage,
+  staticData: { needsPlayer: true },
   validateSearch: (search: Record<string, unknown>): { view?: Exclude<RecordView, "stats"> } => {
     const view = parseRecordView(search.view);
     return view ? { view } : {};
@@ -59,5 +66,9 @@ export const router = createRouter({
 declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
+  }
+  interface StaticDataRouteOption {
+    /** The page shows a player's own data, so visitors see the welcome screen instead. */
+    needsPlayer?: boolean;
   }
 }

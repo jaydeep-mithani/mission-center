@@ -4,6 +4,7 @@ import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { logger } from "hono/logger";
 import { secureHeaders } from "hono/secure-headers";
+import { signInProviders } from "./auth";
 import { CatalogUnavailableError } from "./catalog/provider";
 import type { AppEnv } from "./context";
 import { ApiError, errorBody } from "./errors";
@@ -12,7 +13,7 @@ import { meRoutes } from "./routes/me";
 
 export interface AppOptions {
   /**
-   * Puts the request's database, catalog and player on the context. The Worker, the local dev
+   * Puts the request's database, catalog and sign-in on the context. The Worker, the local dev
    * server and the tests each bring their own.
    */
   provide: MiddlewareHandler<AppEnv>;
@@ -25,7 +26,11 @@ export interface AppOptions {
 export function createApp({ provide, clock = () => new Date(), log = false }: AppOptions) {
   const app = new Hono<AppEnv>();
 
-  if (log) app.use(logger());
+  if (log) {
+    // Sign-in providers put a one-time code in the address they return to. It stays out of the log.
+    const withoutCode = (line: string) => line.replace(/(\/api\/auth\/callback\/\w+)\?\S*/, "$1");
+    app.use(logger((line) => console.log(withoutCode(line))));
+  }
   app.use("/api/*", secureHeaders());
   app.use(
     "/api/*",
@@ -42,7 +47,15 @@ export function createApp({ provide, clock = () => new Date(), log = false }: Ap
   });
   app.use("/api/*", provide);
 
-  app.get("/api/health", (c) => c.json<HealthDto>({ ok: true, catalog: c.var.catalog.source }));
+  app.get("/api/health", (c) =>
+    c.json<HealthDto>({
+      ok: true,
+      catalog: c.var.catalog.source,
+      signIn: signInProviders(c.var.auth()),
+    }),
+  );
+  // Better Auth's own routes: guest sign-in, the provider redirects, sessions and sign-out.
+  app.on(["GET", "POST"], "/api/auth/*", (c) => c.var.auth().handler(c.req.raw));
   app.route("/api/catalog", catalogRoutes);
   app.route("/api/me", meRoutes);
 

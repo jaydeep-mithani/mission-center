@@ -2,6 +2,11 @@ const numbers = new Intl.NumberFormat("en");
 
 export const formatXp = (xp: number) => numbers.format(xp);
 
+/** "Ada Lovelace" → "Ada", for greetings. */
+export function firstName(name: string): string {
+  return name.trim().split(/\s+/)[0] ?? name;
+}
+
 /** Names players use for platforms whose catalog names are long. */
 const SHORT_NAMES: Readonly<Record<string, string>> = {
   "PC (Microsoft Windows)": "PC",

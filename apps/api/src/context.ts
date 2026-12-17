@@ -1,3 +1,4 @@
+import type { Auth } from "./auth";
 import type { CatalogProvider } from "./catalog/provider";
 import type { Database } from "./db";
 
@@ -10,7 +11,12 @@ export interface Player {
 export interface AppVariables {
   db: Database;
   catalog: CatalogProvider;
-  /** Null when nobody is signed in. */
+  /**
+   * Sign-in, which serves /api/auth/* and finds the signed-in player. Made on first use, since
+   * most catalog requests never need it.
+   */
+  auth: () => Auth;
+  /** The signed-in player, read by the /api/me routes. Null when nobody is signed in. */
   player: Player | null;
   /** The caller's IANA time zone, from the X-Timezone header, for "once a day" rules. UTC if absent. */
   timeZone: string;

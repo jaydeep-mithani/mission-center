@@ -13,6 +13,7 @@ import type {
   NewMissionInput,
   ProfileDto,
   ShelfPageDto,
+  SignInProvider,
 } from "@mission-complete/core";
 import {
   keepPreviousData,
@@ -22,13 +23,17 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 import { useCelebrate } from "../rewards/RewardsProvider";
-import { api } from "./api";
+import { api, isSignedOut } from "./api";
+import { authClient, orThrow } from "./auth";
 import { celebrationTitle } from "./celebrate";
 
 export const queryKeys = {
   health: ["health"] as const,
+  session: ["session"] as const,
+  linkedProviders: ["session", "providers"] as const,
   profile: ["profile"] as const,
   missions: ["missions"] as const,
   search: (query: string) => ["catalog", "search", query] as const,
@@ -46,15 +51,118 @@ export function useHealth() {
   });
 }
 
+/** Who's using the app: a guest or a signed-in player, or null before anyone has started. */
+const sessionQuery = queryOptions({
+  queryKey: queryKeys.session,
+  queryFn: () => orThrow(authClient.getSession()),
+  staleTime: 5 * 60_000,
+});
+
+export function useSession() {
+  return useQuery(sessionQuery);
+}
+
+/** The sign-in methods linked to the signed-in account, such as "google". */
+export function useLinkedProviders({ enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: queryKeys.linkedProviders,
+    queryFn: () => orThrow(authClient.listAccounts()),
+    select: (accounts) => (accounts ?? []).map((account) => account.providerId),
+    enabled,
+  });
+}
+
+/** Forgets the last player's data, after signing out or deleting an account. */
+function forgetPlayer(queryClient: QueryClient) {
+  queryClient.removeQueries({ queryKey: queryKeys.linkedProviders });
+  queryClient.setQueryData(queryKeys.session, null);
+  queryClient.removeQueries({ queryKey: queryKeys.profile });
+  queryClient.removeQueries({ queryKey: queryKeys.missions });
+}
+
+/**
+ * Starts a guest: use the app now, sign in later. The player's data loads once the new session
+ * is in the cache, since it waits for one.
+ */
+async function startGuest(queryClient: QueryClient) {
+  await orThrow(authClient.signIn.anonymous());
+  await queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 });
+}
+
+export function useContinueAsGuest() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: () => startGuest(queryClient) });
+}
+
+/**
+ * Leaves for the provider's sign-in page. The provider sends the player back to the page they
+ * were on, with ?error= on it if signing in failed. A guest's progress moves to the account, unless
+ * it has its own.
+ */
+export function useSignIn() {
+  return useMutation({
+    mutationFn: (provider: SignInProvider) => {
+      const here = pageWithoutSignInError();
+      return orThrow(
+        authClient.signIn.social({ provider, callbackURL: here, errorCallbackURL: here }),
+      );
+    },
+  });
+}
+
+/** The current page's path and query, less the error a failed sign-in adds. */
+export function pageWithoutSignInError() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("error");
+  url.searchParams.delete("error_description");
+  return url.pathname + url.search;
+}
+
+export function useSignOut() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => orThrow(authClient.signOut()),
+    onSuccess: () => forgetPlayer(queryClient),
+  });
+}
+
+/** Deletes the player and everything they've logged: a guest starting over, or an account. */
+export function useDeleteAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ guest }: { guest: boolean }) =>
+      guest ? orThrow(authClient.deleteAnonymousUser()) : orThrow(authClient.deleteUser()),
+    onSuccess: () => forgetPlayer(queryClient),
+  });
+}
+
+/**
+ * The player's own data. It waits until there's a session, and a 401 means the session ended
+ * elsewhere (signed out in another tab, or the account deleted), so the session is checked again.
+ */
+function usePlayerQuery<T>(queryKey: readonly string[], path: string) {
+  const queryClient = useQueryClient();
+  const session = useSession();
+  return useQuery({
+    queryKey,
+    queryFn: async () => {
+      try {
+        return await api<T>(path);
+      } catch (error) {
+        if (isSignedOut(error)) void queryClient.invalidateQueries({ queryKey: queryKeys.session });
+        throw error;
+      }
+    },
+    enabled: Boolean(session.data),
+  });
+}
+
 export function useProfile() {
-  return useQuery({ queryKey: queryKeys.profile, queryFn: () => api<ProfileDto>("/me") });
+  return usePlayerQuery<ProfileDto>(queryKeys.profile, "/me");
 }
 
 export function useMissions() {
-  return useQuery({
-    queryKey: queryKeys.missions,
-    queryFn: () => api<MissionListDto>("/me/missions"),
-  });
+  return usePlayerQuery<MissionListDto>(queryKeys.missions, "/me/missions");
 }
 
 export function useCatalogSearch(query: string) {
@@ -151,9 +259,12 @@ function useRewardedMutation<Variables>(
 }
 
 export function useAddMission() {
-  return useRewardedMutation((input: NewMissionInput) =>
-    api<MissionResultDto>("/me/missions", { method: "POST", json: input }),
-  );
+  const queryClient = useQueryClient();
+  return useRewardedMutation(async (input: NewMissionInput) => {
+    // Adding a first game from Acquire is a fine way to start: it makes the visitor a guest.
+    if (!(await queryClient.ensureQueryData(sessionQuery))) await startGuest(queryClient);
+    return api<MissionResultDto>("/me/missions", { method: "POST", json: input });
+  });
 }
 
 export function useDebrief() {

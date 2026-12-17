@@ -90,17 +90,26 @@ Short records of the choices that shape the code, and why they were made. New de
 
 **Consequences.** A debrief at 11pm and another at 1am count as two days for the player, wherever they are. The tests cover Asia/Kolkata against UTC.
 
-## 9. Accounts come next, separately
+## 9. Guests first, then sign-in with Better Auth
 
-**Context.** Accounts need their own careful design: sessions, sign-in methods, and moving a guest's data to an account.
+**Context.** Visitors should be able to use the app before signing up, then keep their progress on every device. That needs sessions, sign-in with several providers, and a way to move a guest's progress to an account. Getting sessions and OAuth right by hand is risky, and hosted services cost money and keep the users.
 
-**Decision.** Keep the API's player resolution behind a single `player` variable.
+**Decision.**
 
-- The local dev server uses one built-in player.
-- The tests choose the player per request.
-- The hosted Worker has no player yet, so player routes answer 401 and the web app shows that sign-in is on its way.
+- Better Auth runs inside the Worker, with its tables in the same Postgres through Drizzle. Every route still reads the player from one `player` variable, now set from the session.
+- Guests are Better Auth's anonymous users: a real user and session, with no sign-in. A player's id is their user's id, and deleting the user deletes the player and everything they logged.
+- Sign-in is Google, Discord and Twitch, each offered when its keys are set. No passwords, so there are no password resets or emails to send.
+- A guest who signs in keeps their progress: the anonymous plugin's link hook moves it to the account. If the account already has progress, it keeps its own and the guest's is dropped. Merging two histories would pay XP and achievements twice.
+- Every request checks its session in the database: Better Auth's cookie cache stays off. Signing out or deleting an account then takes effect at once, on every device.
+- Sessions last a year from the last visit, not Better Auth's default week. A guest has no other way back to their progress, and people leave a game tracker alone for longer than a week.
+- On the Worker, sign-in is rate limited in Postgres, by the visitor's `cf-connecting-ip`, since a Worker's memory doesn't outlast a request. OAuth tokens are encrypted at rest; the app has no use for them after sign-in.
+- Locally, the migration turns the player from before accounts into a guest, and the dev server gives it to the first user created.
 
-**Consequences.** The game can be built and tested end to end now. Adding accounts changes how `player` is set, and none of the routes or services.
+**Consequences.**
+
+- Visitors can start at once. Adding a game from Acquire starts a guest without asking.
+- Every guest is a row in `users`. Guests who never come back will need cleaning up. It's safe once their session has expired, because nobody can get back to them.
+- Accounts keep names and email addresses, so a public launch needs a privacy policy page.
 
 ## 10. Endless games follow the catalog unless the player says otherwise
 

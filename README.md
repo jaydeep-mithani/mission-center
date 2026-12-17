@@ -1,8 +1,8 @@
 # Mission Complete
 
-A game tracker that plays like a game. Log the games you own on PC, PlayStation, Xbox, Nintendo and mobile, go play, then come back and file a quick debrief. Every debrief pays XP, and XP earns levels, ranks and achievements.
+A game tracker with XP, ranks and achievements. Log the games you own on PC, PlayStation, Xbox, Nintendo and mobile, go play, then come back and file a quick debrief. Debriefs pay XP, and XP moves you up through levels and ranks.
 
-## How it plays
+## How it works
 
 1. **Acquire.** Search for any game and add it on the platform you own it on. Or mark it as a target, for your wishlist.
 2. **Play.** That's the mission.
@@ -23,13 +23,13 @@ Every rule and number is in [the game design](docs/game-design.md).
 - **Release dates:** a game that isn't out yet can be a target or a pre-order, and nothing more until it's out.
 - **Service record:** your rank, then three tabs. Stats is a dashboard of your lifetime playtime, collection, finish rate, the last 12 weeks of XP, platforms and genres, and every chart has a table view. Achievements has all 56 in 9 categories with your progress on each, folded on phones. Then the XP log.
 - **Built for phones:** bottom navigation, bottom sheets, and a short vibration on big moments. Sound effects can be muted, and reduced-motion settings are respected.
+- **Start now, sign in later:** visitors can use the app straight away as guests. Signing in with Google, Discord or Twitch keeps your progress on every device, and a guest who signs in to a new account keeps everything they've logged. Guests can start over, and players can delete their account with everything in it.
 - **Fair XP:** rewards can't be farmed by editing the same game back and forth. See [fair play](docs/game-design.md#fair-play).
 
 ## Status
 
-Mission Complete is in active development. This first release is the web app and its API. Next:
+Mission Complete is in active development. This release is the web app and its API, with accounts. Next:
 
-- **Accounts.** Until they land, the hosted API refuses player routes and the web app says sign-in is on its way. Locally, everything runs as a single player.
 - **Hosting** on Cloudflare.
 - **An Android app** built with Expo, sharing the same rules engine.
 - **Steam import.**
@@ -41,6 +41,7 @@ Mission Complete is in active development. This first release is the web app and
 | Web       | React 19, Vite, TanStack Router and Query, Tailwind CSS 4, Motion                         |
 | API       | Hono on Cloudflare Workers, Zod validation                                                |
 | Database  | Neon Postgres with Drizzle ORM. PGlite (Postgres in WebAssembly) for local dev and tests  |
+| Accounts  | Better Auth: guests, and sign-in with Google, Discord and Twitch                          |
 | Game data | IGDB, with a copy of each tracked game kept in Postgres                                   |
 | Shared    | `@mission-complete/core`: the rules engine and API contracts, used by the API and the web |
 | Tooling   | pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Vitest, GitHub Actions          |
@@ -66,8 +67,9 @@ flowchart LR
   core -. "previews rewards" .-> browser
 ```
 
-- **One Worker serves both the web app and the API.** They share an origin, so there's no CORS, and session cookies will just work when accounts arrive.
+- **One Worker serves both the web app and the API.** They share an origin, so there's no CORS, and session cookies just work.
 - **The rules engine runs on both sides.** The API decides what a debrief pays. The web app runs the same code to preview the reward before you file.
+- **Every player is an account.** A guest is an account with no sign-in. Signing in moves the guest's progress to the account they sign in with, unless it already has its own.
 - **XP is a ledger.** Every award is a row in `xp_events`, with a cached total per player. Each change locks the player's row, so a reward can't be paid twice by double-clicks or parallel requests.
 
 The reasoning behind these choices is in [the decision log](docs/decisions.md).
@@ -76,51 +78,164 @@ The reasoning behind these choices is in [the decision log](docs/decisions.md).
 
 You need Node 22.12 or later and pnpm 10. Running `corepack enable` installs the pnpm version pinned in `package.json`.
 
+In the repository's root folder:
+
 ```sh
 pnpm install
 pnpm dev
 ```
 
-Then open http://localhost:5173.
+Then open http://localhost:5173 and select **Continue as guest** to look around, with a built-in sample of 40 games. To search every game and to offer sign-in, [add keys](#settings).
 
 `pnpm dev` starts two things:
 
-- **The API** on port 8787. It runs on Node, with a PGlite database stored in `apps/api/.data` and migrations applied on start.
-- **The web app** on Vite, which forwards `/api` to the API.
+- **The web app** on port 5173, with Vite. It forwards `/api` to the API.
+- **The API** on port 8787, with Node. Its PGlite database is in `apps/api/.data`, and migrations are applied on start.
 
-To start over, stop both and delete `apps/api/.data`.
+To start over with no data, stop `pnpm dev`, delete the folder `apps/api/.data` and run `pnpm dev` again.
 
-### Real game data
+To try something on a copy of your data, stop `pnpm dev` and copy the folder `apps/api/.data/pglite` to `apps/api/.data/pglite-copy`. Then add this line to `apps/api/.env` and run `pnpm dev` again. Remove the line to go back to your own data.
 
-Without keys, search covers a built-in sample of 40 games. To get every game, with covers and play times, add IGDB keys:
+```sh
+PGLITE_DIR=.data/pglite-copy
+```
 
-1. Create an application in the [Twitch developer console](https://dev.twitch.tv/console/apps). Twitch asks for two-factor authentication first.
-   - OAuth redirect URL: `http://localhost`
-   - Client type: Confidential, so it gets a secret.
-2. Copy `apps/api/.env.example` to `apps/api/.env` and fill in `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET`.
-3. Restart `pnpm dev`.
+## Settings
+
+Mission Complete runs without any settings. Adding keys turns on two things: the full game catalog, and sign-in.
+
+For local development, every key goes in one file, `apps/api/.env`. Create it from the template, in the repository's root folder. Git ignores it, so your keys stay on your machine.
+
+```sh
+cp apps/api/.env.example apps/api/.env
+```
+
+Keys come in pairs, an ID and a secret. Fill in both to turn something on, or leave both blank. The file is only read at start, so restart `pnpm dev` after changing it.
+
+| Keys                                                     | What they turn on                                | Where you get them                               |
+| -------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ |
+| `IGDB_CLIENT_ID`<br>`IGDB_CLIENT_SECRET`                 | Every game in search, with covers and play times | [A Twitch application for IGDB](#igdb-game-data) |
+| `AUTH_GOOGLE_CLIENT_ID`<br>`AUTH_GOOGLE_CLIENT_SECRET`   | The "Continue with Google" button                | [A Google OAuth client](#google-sign-in)         |
+| `AUTH_DISCORD_CLIENT_ID`<br>`AUTH_DISCORD_CLIENT_SECRET` | The "Continue with Discord" button               | [A Discord application](#discord-sign-in)        |
+| `AUTH_TWITCH_CLIENT_ID`<br>`AUTH_TWITCH_CLIENT_SECRET`   | The "Continue with Twitch" button                | [A second Twitch application](#twitch-sign-in)   |
+
+Two of these pairs come from Twitch, because it does two separate jobs here:
+
+- **Game data** uses the `IGDB_` keys. IGDB, the games database, belongs to Twitch, so Twitch issues its keys.
+- **Sign-in** uses the `AUTH_TWITCH_` keys, for players who sign in with their Twitch account.
+
+Each job gets its own Twitch application, so the two pairs have different values.
+
+The template also has `DATABASE_URL`. Leave it blank until you [deploy](#deploying).
+
+### IGDB game data
+
+1. Open [your applications](https://dev.twitch.tv/console/apps) in the Twitch developer console and log in. Twitch asks for a verified email address and [two-factor authentication](https://www.twitch.tv/settings/security) before you can add one.
+2. Select **Register Your Application** and fill in the form:
+   - **Name:** anything that isn't taken on Twitch, such as `mission-complete-igdb-` and your username. Players never see it.
+   - **OAuth Redirect URLs:** `http://localhost`, then **Add**. IGDB doesn't use it, but the form needs one.
+   - **Category:** any. It makes no difference here.
+   - **Client Type:** **Confidential**. The other type has no secret.
+3. Select **Create**, then **Manage** beside the new application.
+4. Copy the **Client ID** into `IGDB_CLIENT_ID`.
+5. Select **New Secret** and copy the secret into `IGDB_CLIENT_SECRET`. If you make another one later, this one stops working.
+
+### Google sign-in
+
+1. [Create a project](https://console.cloud.google.com/projectcreate) in the Google Cloud console, or select one you have. You don't need the free trial it offers.
+2. Open [Branding](https://console.cloud.google.com/auth/branding) in the **Google Auth Platform**. The first time, select **Get started** and work through the form:
+   - **App name:** what players see when they sign in, such as `Mission Complete`.
+   - **User support email** and **Contact Information:** your own email address.
+   - **Audience:** **External**, so people outside your organization can sign in.
+   - Agree to Google's policy, then select **Continue** and **Create**.
+3. Open [Clients](https://console.cloud.google.com/auth/clients), select **Create client** and fill in the form:
+   - **Application type:** **Web application**.
+   - **Name:** anything. Players never see it.
+   - **Authorized JavaScript origins:** leave this empty.
+   - **Authorized redirect URIs:** select **Add URI** and enter `http://localhost:5173/api/auth/callback/google`.
+4. Select **Create**. Copy the client ID into `AUTH_GOOGLE_CLIENT_ID` and the client secret into `AUTH_GOOGLE_CLIENT_SECRET` straight away, because Google only shows the whole secret once. If you lose it, open the client and select **Add Secret**.
+
+The app's publishing status can stay on **Testing**. The console says only the test users you list can sign in, but that limit [doesn't apply](https://support.google.com/cloud/answer/15549945) to apps that only ask for a name, email address and profile, as this one does.
+
+### Discord sign-in
+
+1. Open [your applications](https://discord.com/developers/applications) in the Discord developer portal, select **New Application** and name it. Players see the name when they sign in.
+2. Open **OAuth2** in the application's sidebar.
+3. Under **Redirects**, select **Add Redirect**, enter `http://localhost:5173/api/auth/callback/discord` and select **Save Changes**.
+4. On the same page, copy the **Client ID** into `AUTH_DISCORD_CLIENT_ID`.
+5. Copy the **Client Secret** into `AUTH_DISCORD_CLIENT_SECRET`. If it's hidden, select **Reset Secret** to get a new one.
+
+### Twitch sign-in
+
+This is a second Twitch application, separate from the IGDB one.
+
+1. Open [your applications](https://dev.twitch.tv/console/apps) in the Twitch developer console, select **Register Your Application** and fill in the form:
+   - **Name:** what players see when they sign in. It can't be a name that's taken on Twitch.
+   - **OAuth Redirect URLs:** `http://localhost:5173/api/auth/callback/twitch`, then **Add**.
+   - **Category:** any. It makes no difference here.
+   - **Client Type:** **Confidential**.
+2. Select **Create**, then **Manage** beside the new application.
+3. Copy the **Client ID** into `AUTH_TWITCH_CLIENT_ID`.
+4. Select **New Secret** and copy the secret into `AUTH_TWITCH_CLIENT_SECRET`.
+
+### Check your keys
+
+Restart `pnpm dev`. The API says what it found:
+
+```text
+Mission Complete API on http://127.0.0.1:8787 (catalog: igdb)
+Database in .data/pglite. Sign-in for http://localhost:5173: guests, google, discord, twitch
+```
+
+- **Game data:** `catalog: igdb` means the IGDB keys are in. Without them it's `catalog: sample`.
+- **Sign-in:** each provider listed after `guests` has a "Continue with" button. To see them, open http://localhost:5173 and select the account button at the top right.
+
+If something isn't right:
+
+| What you see                                                                                                        | What to do                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A provider isn't listed, or the catalog is `sample`                                                                 | One key of that pair is blank, or its name is misspelled. Compare `apps/api/.env` with `.env.example`, then restart `pnpm dev`.                                                              |
+| `redirect_uri_mismatch` from Google, `Invalid OAuth2 redirect_uri` from Discord, or `redirect_mismatch` from Twitch | The redirect URL in that provider's console has to be exactly the one above: `http`, port `5173`, and no slash at the end. Google can take from five minutes to a few hours to use a change. |
+| "Sign-in didn't finish" in the app, and `Failed to validate authorization code` in the terminal                     | The provider refused the secret. Get a new one from its console and replace it in `apps/api/.env`.                                                                                           |
 
 ## Deploying
 
 The free plans of Cloudflare Workers and Neon cover this.
 
-1. **Create a database.** In a new Neon project, copy the direct (unpooled) connection string into `apps/api/.env` as `DATABASE_URL`. Then apply the migrations:
+1. **Create the database.** In the [Neon console](https://console.neon.tech), create a project and select **Connect**. Turn **Connection pooling** off, then copy the connection string into `apps/api/.env` as `DATABASE_URL`. Create the tables with:
 
    ```sh
    pnpm --filter @mission-complete/api db:migrate
    ```
 
-2. **Add the Worker's secrets.** `DATABASE_URL` here is Neon's pooled connection string. Wrangler offers to create the Worker if it doesn't exist yet.
+2. **Add the Worker's secrets.** Each `secret put` asks for one value. Wrangler offers to create the Worker if it doesn't exist yet.
 
    ```sh
    cd apps/api
    pnpm wrangler login
    pnpm wrangler secret put DATABASE_URL
+   pnpm wrangler secret put BETTER_AUTH_SECRET
+   pnpm wrangler secret put BETTER_AUTH_URL
    pnpm wrangler secret put IGDB_CLIENT_ID
    pnpm wrangler secret put IGDB_CLIENT_SECRET
    ```
 
-3. **Build and deploy.** Run this from the repository root. Use `run deploy`, because `pnpm deploy` is a different, built-in pnpm command.
+   - **`DATABASE_URL`:** the connection string with **Connection pooling** turned on this time. Its host name contains `-pooler`.
+   - **`BETTER_AUTH_SECRET`:** 32 random characters or more, which sign the session cookies. Make them with `openssl rand -base64 32`.
+   - **`BETTER_AUTH_URL`:** the site's address, such as `https://mission-complete.<your-subdomain>.workers.dev`.
+   - **`IGDB_CLIENT_ID`** and **`IGDB_CLIENT_SECRET`:** the same values as in `apps/api/.env`.
+
+3. **Turn on sign-in**, for each provider you want. In the provider's console, add the site's redirect URL beside the localhost one. Then add the provider's two keys with `pnpm wrangler secret put`.
+
+   | Provider | Redirect URL to add                           | Keys to add                                            |
+   | -------- | --------------------------------------------- | ------------------------------------------------------ |
+   | Google   | `<BETTER_AUTH_URL>/api/auth/callback/google`  | `AUTH_GOOGLE_CLIENT_ID`, `AUTH_GOOGLE_CLIENT_SECRET`   |
+   | Discord  | `<BETTER_AUTH_URL>/api/auth/callback/discord` | `AUTH_DISCORD_CLIENT_ID`, `AUTH_DISCORD_CLIENT_SECRET` |
+   | Twitch   | `<BETTER_AUTH_URL>/api/auth/callback/twitch`  | `AUTH_TWITCH_CLIENT_ID`, `AUTH_TWITCH_CLIENT_SECRET`   |
+
+   With the address above, Google's is `https://mission-complete.<your-subdomain>.workers.dev/api/auth/callback/google`.
+
+4. **Build and deploy.** Run this from the repository root. Use `run deploy`, because `pnpm deploy` is a different, built-in pnpm command.
 
    ```sh
    pnpm build
@@ -129,14 +244,15 @@ The free plans of Cloudflare Workers and Neon cover this.
 
 ## Scripts
 
-| Command                                           | What it does                                                             |
-| ------------------------------------------------- | ------------------------------------------------------------------------ |
-| `pnpm dev`                                        | Starts the API and the web app in watch mode                             |
-| `pnpm check`                                      | Runs everything CI runs: lint, format check, type-check, tests and build |
-| `pnpm test`                                       | Runs the tests (Vitest)                                                  |
-| `pnpm lint`, `pnpm format`                        | Lints with ESLint, formats with Prettier                                 |
-| `pnpm --filter @mission-complete/api db:generate` | Writes a migration for changes to `apps/api/src/db/schema.ts`            |
-| `pnpm --filter @mission-complete/api dev:worker`  | Runs the real Worker locally against Neon. Needs `apps/api/.dev.vars`    |
+| Command                                           | What it does                                                                                                                                 |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                                        | Starts the API and the web app in watch mode                                                                                                 |
+| `pnpm check`                                      | Runs everything CI runs: lint, format check, type-check, tests and build                                                                     |
+| `pnpm test`                                       | Runs the tests (Vitest)                                                                                                                      |
+| `pnpm lint`, `pnpm format`                        | Lints with ESLint, formats with Prettier                                                                                                     |
+| `pnpm --filter @mission-complete/api db:generate` | Writes a migration for changes to `apps/api/src/db/schema.ts`                                                                                |
+| `pnpm --filter @mission-complete/api db:migrate`  | Applies the migrations to the Neon database in `DATABASE_URL`                                                                                |
+| `pnpm --filter @mission-complete/api dev:worker`  | Runs the real Worker on http://localhost:8787 against Neon. Run `pnpm build` first, and create `apps/api/.dev.vars` from `.dev.vars.example` |
 
 ## Project layout
 

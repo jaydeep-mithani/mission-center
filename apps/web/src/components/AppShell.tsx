@@ -1,9 +1,10 @@
-import { Link, Outlet } from "@tanstack/react-router";
+import { Link, Outlet, useMatches } from "@tanstack/react-router";
 import { useState, type ComponentType, type SVGProps } from "react";
 import { isSignedOut } from "../lib/api";
-import { useHealth, useProfile } from "../lib/queries";
+import { useHealth, useProfile, useSession } from "../lib/queries";
 import { isSoundOn, setSoundOn } from "../lib/sound";
 import { RewardsProvider } from "../rewards/RewardsProvider";
+import { AccountButton } from "./AccountMenu";
 import { ProgressBar } from "./badges";
 import {
   IconCrosshair,
@@ -14,6 +15,8 @@ import {
   IconSoundOn,
 } from "./icons";
 import { RankInsignia } from "./insignia";
+import { SignInError, Welcome } from "./SignIn";
+import { ErrorNotice } from "./ui";
 
 type Destination = "/" | "/hangar" | "/acquire" | "/record";
 
@@ -25,7 +28,12 @@ const NAV: { to: Destination; label: string; icon: ComponentType<SVGProps<SVGSVG
 ];
 
 export function AppShell() {
+  const session = useSession();
   const profile = useProfile();
+  // HQ, the hangar and the record show a player's own data. Acquire works for anyone.
+  const needsPlayer = useMatches({
+    select: (matches) => matches.some((match) => match.staticData.needsPlayer),
+  });
 
   return (
     <RewardsProvider>
@@ -84,12 +92,22 @@ export function AppShell() {
               </Link>
             )}
             <SoundToggle />
+            <AccountButton />
           </div>
         </div>
       </header>
 
       <main id="main" className="mx-auto w-full max-w-6xl px-4 pt-6 pb-10 md:px-6 md:pb-12">
-        {isSignedOut(profile.error) ? <SignedOut /> : <Outlet />}
+        <SignInError />
+        {!needsPlayer ? (
+          <Outlet />
+        ) : session.isError ? (
+          <ErrorNotice error={session.error} onRetry={() => void session.refetch()} />
+        ) : session.data === null || isSignedOut(profile.error) ? (
+          <Welcome />
+        ) : (
+          <Outlet />
+        )}
       </main>
 
       <Footer />
@@ -157,24 +175,5 @@ function Footer() {
         <p>Running on the built-in sample catalog. Add IGDB keys to search every game.</p>
       )}
     </footer>
-  );
-}
-
-function SignedOut() {
-  return (
-    <div className="hud-panel mx-auto mt-10 max-w-lg p-8 text-center">
-      <p className="hud-label text-signal">Access restricted</p>
-      <h1 className="mt-2 font-display text-2xl font-bold">Sign-in is on its way</h1>
-      <p className="mt-3 text-mute">
-        Accounts arrive in the next release. Until then you can run Mission Complete on your own
-        machine: see the README on GitHub.
-      </p>
-      <a
-        href="https://github.com/jaydeep-mithani/mission-complete"
-        className="mt-6 inline-block rounded-md bg-signal px-4 py-2 font-display font-semibold tracking-wider text-night uppercase"
-      >
-        View on GitHub
-      </a>
-    </div>
   );
 }

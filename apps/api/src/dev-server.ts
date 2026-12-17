@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app";
+import { createAuth, providerKeysFromEnv, signInProviders } from "./auth";
 import { IgdbCatalog } from "./catalog/igdb";
 import type { CatalogProvider } from "./catalog/provider";
 import { SampleCatalog } from "./catalog/sample";
-import type { Player } from "./context";
 import { openLocalDatabase } from "./db/local";
 
 /**
@@ -15,9 +16,20 @@ import { openLocalDatabase } from "./db/local";
 if (existsSync(".env")) process.loadEnvFile(".env");
 
 const PORT = Number(process.env.PORT ?? 8787);
-const DATA_DIR = ".data/pglite";
-/** Local development has a single player until sign-in arrives. */
-const LOCAL_PLAYER: Player = { id: "local-player", callsign: "Player One" };
+/** Point PGLITE_DIR at another folder to try something on a copy of the database. */
+const DATA_DIR = process.env.PGLITE_DIR || ".data/pglite";
+/** The web app's dev server, which passes /api on to this one. */
+const SITE_URL = process.env.BETTER_AUTH_URL || "http://localhost:5173";
+/** Before accounts, local development ran as this one player. The first user created takes it over. */
+const PLAYER_BEFORE_ACCOUNTS = "local-player";
+
+/** A random secret kept beside the local database, so sessions survive restarts with no setup. */
+function localSecret(file: string): string {
+  if (existsSync(file)) return readFileSync(file, "utf8").trim();
+  const secret = randomBytes(32).toString("base64url");
+  writeFileSync(file, secret, { mode: 0o600 });
+  return secret;
+}
 
 mkdirSync(DATA_DIR, { recursive: true });
 const { db, close } = await openLocalDatabase(DATA_DIR);
@@ -28,18 +40,29 @@ const catalog: CatalogProvider =
     ? new IgdbCatalog({ clientId: IGDB_CLIENT_ID, clientSecret: IGDB_CLIENT_SECRET })
     : new SampleCatalog();
 
+const auth = createAuth({
+  db,
+  baseURL: SITE_URL,
+  secret: process.env.BETTER_AUTH_SECRET || localSecret(".data/auth-secret"),
+  providers: providerKeysFromEnv(process.env),
+  trustedOrigins: ["http://127.0.0.1:5173"],
+  adoptPlayerId: PLAYER_BEFORE_ACCOUNTS,
+});
+
 const app = createApp({
   log: true,
   provide: async (c, next) => {
     c.set("db", db);
     c.set("catalog", catalog);
-    c.set("player", LOCAL_PLAYER);
+    c.set("auth", () => auth);
     await next();
   },
 });
 
 const server = serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, ({ port }) => {
+  const signIn = ["guests", ...signInProviders(auth)].join(", ");
   console.log(`Mission Complete API on http://127.0.0.1:${port} (catalog: ${catalog.source})`);
+  console.log(`Database in ${DATA_DIR}. Sign-in for ${SITE_URL}: ${signIn}`);
 });
 
 // Closes PGlite cleanly so its files aren't left half-written.

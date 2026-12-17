@@ -9,6 +9,7 @@ import {
 } from "@mission-complete/core";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
+import { readSession } from "../auth";
 import type { AppEnv, Player } from "../context";
 import { ApiError } from "../errors";
 import { createMission, debriefMission, deleteMission, listMissions } from "../services/missions";
@@ -19,7 +20,9 @@ const missionParams = z.object({ id: z.uuid("That isn't a mission id.") });
 
 function signedIn(c: Context<AppEnv>): Player {
   const { player } = c.var;
-  if (!player) throw new ApiError(401, "signed_out", "Sign in to open your hangar.");
+  if (!player) {
+    throw new ApiError(401, "signed_out", "Continue as a guest or sign in to open your hangar.");
+  }
   return player;
 }
 
@@ -32,9 +35,12 @@ const scope = (c: Context<AppEnv>) => ({
 /** Everything about the signed-in player. Answers 401 when nobody is signed in. */
 export const meRoutes = new Hono<AppEnv>()
   .use(async (c, next) => {
+    const { player, cookies } = await readSession(c.var.auth(), c.req.raw.headers);
+    c.set("player", player);
     signedIn(c);
     await next();
     c.header("Cache-Control", "no-store");
+    for (const cookie of cookies) c.header("Set-Cookie", cookie, { append: true });
   })
   .get("/", async (c) => {
     return c.json<ProfileDto>(await getProfile(c.var.db, signedIn(c), c.var.now, c.var.timeZone));

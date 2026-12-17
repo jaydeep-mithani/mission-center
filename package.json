@@ -1,7 +1,7 @@
 {
   "name": "mission-complete",
   "private": true,
-  "description": "A gamified game tracker: log your games across platforms, file quick debriefs after you play, and earn XP, ranks and medals.",
+  "description": "A gamified game tracker: log your games across platforms, file quick debriefs after you play, and earn XP, ranks and achievements.",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@10.34.9",

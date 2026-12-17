@@ -6,13 +6,18 @@ import type {
   ShelfPageDto,
 } from "@mission-complete/core";
 import { createApp } from "../src/app";
+import { createAuth, type ProviderKeysByName } from "../src/auth";
 import type { CatalogProvider } from "../src/catalog/provider";
 import { SampleCatalog } from "../src/catalog/sample";
 import { openLocalDatabase } from "../src/db/local";
 
+/** Where the tests pretend the site is. */
+export const SITE = "http://localhost:5173";
+
 export interface Response<T> {
   status: number;
   body: T;
+  headers: Headers;
 }
 
 export type Caller = <T = unknown>(
@@ -20,6 +25,31 @@ export type Caller = <T = unknown>(
   path: string,
   body?: unknown,
 ) => Promise<Response<T>>;
+
+/** A browser's cookies: sent with each request, and updated from each response. */
+class CookieJar {
+  readonly #cookies = new Map<string, string>();
+
+  get header(): string {
+    return [...this.#cookies].map(([name, value]) => `${name}=${value}`).join("; ");
+  }
+
+  get(name: string): string | undefined {
+    return this.#cookies.get(name);
+  }
+
+  keep(headers: Headers): void {
+    for (const cookie of headers.getSetCookie()) {
+      const [pair = "", ...attributes] = cookie.split(";");
+      const split = pair.indexOf("=");
+      const name = pair.slice(0, split).trim();
+      const value = pair.slice(split + 1).trim();
+      const expired = attributes.some((attribute) => /^\s*max-age=0\s*$/i.test(attribute));
+      if (expired || value === "") this.#cookies.delete(name);
+      else this.#cookies.set(name, value);
+    }
+  }
+}
 
 type PlayTimes = Pick<CatalogGame, "timeToBeatHours" | "mainStoryHours" | "completionistHours">;
 
@@ -102,46 +132,113 @@ export class TestCatalog implements CatalogProvider {
   }
 }
 
+export interface TestApiOptions {
+  /** Sign-in providers to offer, with made-up keys. */
+  providers?: ProviderKeysByName;
+  /** As in local development: the player from before accounts, for the first user to take over. */
+  adoptPlayerId?: string;
+}
+
+/** Someone using the app in their own browser, with their own cookies. */
+export interface TestPlayer {
+  /** Their user id, which is also their player id. */
+  id: string;
+  call: Caller;
+  cookies: CookieJar;
+}
+
+function parseBody(text: string): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
 /**
- * The real app on an in-memory Postgres. Each test acts as its own player, picked with
- * `as(playerId)`, so tests can share one database without seeing each other's data.
+ * The real app on an in-memory Postgres, with real sign-in. Each test gets its own guest,
+ * picked with `as(label)`, so tests can share one database without seeing each other's data.
  */
-export async function createTestApi() {
+export async function createTestApi({ providers = {}, adoptPlayerId }: TestApiOptions = {}) {
   const { db, close } = await openLocalDatabase();
   let now = new Date("2026-12-09T12:00:00Z");
   const catalog = new TestCatalog();
+  const auth = createAuth({
+    db,
+    baseURL: SITE,
+    secret: "a-test-secret-long-enough-for-better-auth",
+    providers,
+    ...(adoptPlayerId ? { adoptPlayerId } : {}),
+  });
 
   const app = createApp({
     clock: () => now,
     provide: async (c, next) => {
-      const playerId = c.req.header("x-test-player");
       c.set("db", db);
       c.set("catalog", catalog);
-      c.set("player", playerId ? { id: playerId, callsign: `Pilot ${playerId}` } : null);
+      c.set("auth", () => auth);
       await next();
     },
   });
 
+  /** Calls the API as a page on the site would, keeping cookies in `jar` when there is one. */
   const caller =
-    (headers: Record<string, string>): Caller =>
+    (jar: CookieJar | null, headers: Record<string, string> = {}): Caller =>
     async <T>(method: string, path: string, body?: unknown) => {
-      const init: RequestInit = { method, headers: { ...headers } };
+      const sent: Record<string, string> = { Origin: SITE, ...headers };
+      if (jar?.header) sent.Cookie = jar.header;
+      const init: RequestInit = { method, headers: sent };
       if (body !== undefined) {
         init.body = typeof body === "string" ? body : JSON.stringify(body);
-        init.headers = { ...headers, "Content-Type": "application/json" };
+        sent["Content-Type"] = "application/json";
       }
       const response = await app.request(path, init);
-      return { status: response.status, body: (await response.json()) as T };
+      jar?.keep(response.headers);
+      const text = await response.text();
+      return { status: response.status, body: parseBody(text) as T, headers: response.headers };
     };
+
+  /** A browser that hasn't signed in yet. */
+  function newBrowser(): Omit<TestPlayer, "id"> {
+    const cookies = new CookieJar();
+    return { cookies, call: caller(cookies) };
+  }
+
+  /** Starts a new guest, as the web app's "Continue as guest" button does. */
+  async function newGuest(): Promise<TestPlayer> {
+    const browser = newBrowser();
+    const response = await browser.call<{ user: { id: string } }>(
+      "POST",
+      "/api/auth/sign-in/anonymous",
+    );
+    if (response.status !== 200) throw new Error(`Guest sign-in failed with ${response.status}`);
+    return { id: response.body.user.id, ...browser };
+  }
+
+  const guests = new Map<string, Promise<TestPlayer>>();
 
   return {
     db,
     catalog,
     close,
-    /** Calls the API as a player, optionally from a time zone. */
-    as: (playerId: string, timeZone?: string) =>
-      caller({ "x-test-player": playerId, ...(timeZone ? { "X-Timezone": timeZone } : {}) }),
-    anonymous: caller({}),
+    newBrowser,
+    newGuest,
+    /** Calls the API as the guest called `label`, who starts on first use, optionally from a time zone. */
+    as(label: string, timeZone?: string): Caller {
+      return async <T>(method: string, path: string, body?: unknown) => {
+        let guest = guests.get(label);
+        if (!guest) {
+          guest = newGuest();
+          guests.set(label, guest);
+        }
+        const { cookies } = await guest;
+        const headers: Record<string, string> = timeZone ? { "X-Timezone": timeZone } : {};
+        return caller(cookies, headers)<T>(method, path, body);
+      };
+    },
+    /** Calls the API with no session. */
+    anonymous: caller(null),
     setNow(instant: string) {
       now = new Date(instant);
     },

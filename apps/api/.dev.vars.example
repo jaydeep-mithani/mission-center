@@ -1,7 +1,30 @@
-# Copy to .dev.vars to run the Worker locally with `pnpm dev:worker`. Never commit .dev.vars.
-# In production these are Worker secrets: `wrangler secret put DATABASE_URL`, and so on.
+# The Worker's settings for `pnpm dev:worker`, read from apps/api/.dev.vars. The template is
+# .dev.vars.example. Never commit .dev.vars. In production these are Worker secrets, set with
+# `wrangler secret put DATABASE_URL` and so on.
 
 # Neon's pooled connection string.
 DATABASE_URL=
+
+# Signs session cookies: 32 characters or more. Make one with `openssl rand -base64 32`.
+BETTER_AUTH_SECRET=
+# The site's address. The local Worker serves the web app too, on its own port.
+BETTER_AUTH_URL=http://localhost:8787
+
+# GAME DATA, from the Twitch application you made for IGDB.
 IGDB_CLIENT_ID=
 IGDB_CLIENT_SECRET=
+
+# SIGN-IN: each provider is offered when both of its keys are set.
+
+# Google. Redirect URL: http://localhost:8787/api/auth/callback/google
+AUTH_GOOGLE_CLIENT_ID=
+AUTH_GOOGLE_CLIENT_SECRET=
+
+# Discord. Redirect URL: http://localhost:8787/api/auth/callback/discord
+AUTH_DISCORD_CLIENT_ID=
+AUTH_DISCORD_CLIENT_SECRET=
+
+# Twitch. Redirect URL: http://localhost:8787/api/auth/callback/twitch
+# From a second Twitch application, not the IGDB one above.
+AUTH_TWITCH_CLIENT_ID=
+AUTH_TWITCH_CLIENT_SECRET=
