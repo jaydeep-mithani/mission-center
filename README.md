@@ -76,7 +76,7 @@ The reasoning behind these choices is in [the decision log](docs/decisions.md).
 
 ## Getting started
 
-You need Node 22.12 or later and pnpm 10. Running `corepack enable` installs the pnpm version pinned in `package.json`.
+You need Node 22.19 or later and pnpm 10. Running `corepack enable` installs the pnpm version pinned in `package.json`.
 
 In the repository's root folder:
 
