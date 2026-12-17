@@ -46,7 +46,8 @@ async function debrief(call: Caller, mission: MissionDto, body: Record<string, u
 describe("health and catalog", () => {
   it("reports health and the catalog in use", async () => {
     const response = await api.anonymous("GET", "/api/health");
-    expect(response).toEqual({ status: 200, body: { ok: true, catalog: "sample" } });
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ ok: true, catalog: "sample", signIn: [] });
   });
 
   it("searches the catalog", async () => {
@@ -105,7 +106,8 @@ describe("health and catalog", () => {
 
   it("has no trivia in the sample catalog", async () => {
     const response = await api.anonymous("GET", "/api/catalog/games/sample:1/intel");
-    expect(response).toEqual({ status: 200, body: null });
+    expect(response.status).toBe(200);
+    expect(response.body).toBeNull();
     expect((await api.anonymous("GET", "/api/catalog/games/nonsense/intel")).status).toBe(400);
   });
 
@@ -127,7 +129,7 @@ describe("players", () => {
     const response = await api.as("rookie")<ProfileDto>("GET", "/api/me");
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({
-      callsign: "Pilot rookie",
+      callsign: "Guest",
       level: { level: 1, xp: 0, rank: { title: "Recruit" } },
       stats: { missions: 0, owned: 0 },
       achievements: [],

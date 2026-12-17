@@ -13,5 +13,7 @@
   },
   "observability": { "enabled": true },
   "upload_source_maps": true,
-  // Secrets, set with `wrangler secret put <NAME>`: DATABASE_URL, IGDB_CLIENT_ID, IGDB_CLIENT_SECRET.
+  // Secrets, set with `wrangler secret put <NAME>`. .dev.vars.example lists them all:
+  // DATABASE_URL, BETTER_AUTH_SECRET and BETTER_AUTH_URL are required, the IGDB_ keys turn on
+  // game data, and each pair of AUTH_ keys turns on a sign-in provider.
 }

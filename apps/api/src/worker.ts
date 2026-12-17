@@ -2,6 +2,7 @@ import { Pool } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import { z } from "zod";
 import { createApp } from "./app";
+import { createAuth, providerKeysFromEnv, type Auth } from "./auth";
 import { IgdbCatalog } from "./catalog/igdb";
 import type { CatalogProvider } from "./catalog/provider";
 import { SampleCatalog } from "./catalog/sample";
@@ -14,8 +15,27 @@ const envSchema = z.object({
   DATABASE_URL: z
     .string()
     .min(1, "DATABASE_URL isn't set. Add it with `wrangler secret put DATABASE_URL`."),
+  /** Signs session cookies. */
+  BETTER_AUTH_SECRET: z
+    .string()
+    .min(
+      32,
+      "BETTER_AUTH_SECRET needs 32 characters or more. Make one with `openssl rand -base64 32`.",
+    ),
+  /** The site's address, which sign-in providers send players back to. */
+  BETTER_AUTH_URL: z.url(
+    "BETTER_AUTH_URL must be the site's address, such as https://example.com.",
+  ),
+  // Game data. Without both, search covers the built-in sample.
   IGDB_CLIENT_ID: z.string().optional(),
   IGDB_CLIENT_SECRET: z.string().optional(),
+  // Each sign-in provider is offered when both of its keys are set.
+  AUTH_GOOGLE_CLIENT_ID: z.string().optional(),
+  AUTH_GOOGLE_CLIENT_SECRET: z.string().optional(),
+  AUTH_DISCORD_CLIENT_ID: z.string().optional(),
+  AUTH_DISCORD_CLIENT_SECRET: z.string().optional(),
+  AUTH_TWITCH_CLIENT_ID: z.string().optional(),
+  AUTH_TWITCH_CLIENT_SECRET: z.string().optional(),
 });
 type WorkerEnv = z.infer<typeof envSchema>;
 
@@ -36,10 +56,20 @@ export default createApp({
     // Workers can't keep connections open between requests, so each request gets its own pool,
     // closed once the response is on its way.
     const pool = new Pool({ connectionString: env.DATABASE_URL });
-    c.set("db", drizzle({ client: pool, schema, casing: "snake_case" }));
+    const db = drizzle({ client: pool, schema, casing: "snake_case" });
+    let auth: Auth | undefined;
+    c.set("db", db);
     c.set("catalog", catalogFor(env));
-    // Sign-in arrives in the next release. Until then the deployed API has no players.
-    c.set("player", null);
+    c.set("auth", () => {
+      auth ??= createAuth({
+        db,
+        baseURL: env.BETTER_AUTH_URL,
+        secret: env.BETTER_AUTH_SECRET,
+        providers: providerKeysFromEnv(env),
+        rateLimit: { ipHeader: "cf-connecting-ip" },
+      });
+      return auth;
+    });
     try {
       await next();
     } finally {

@@ -180,9 +180,15 @@ export interface ProfileDto {
   activity: ActivityWeekDto[];
 }
 
+/** Ways to sign in. Anyone can also continue as a guest and sign in later. */
+export const SIGN_IN_PROVIDERS = ["google", "discord", "twitch"] as const;
+export type SignInProvider = (typeof SIGN_IN_PROVIDERS)[number];
+
 export interface HealthDto {
   ok: true;
   catalog: CatalogSource;
+  /** The sign-in providers this server has keys for, in display order. */
+  signIn: SignInProvider[];
 }
 
 export interface CatalogSearchDto {

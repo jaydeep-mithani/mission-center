@@ -10,6 +10,7 @@ import {
 } from "@mission-complete/core";
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -29,10 +30,103 @@ import {
 // Column names are written in camelCase here and stored in snake_case (`casing: "snake_case"`).
 
 const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
+const updatedAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
+
+// Sign-in tables, written and read by Better Auth (src/auth.ts). Their fields are Better Auth's core
+// schema plus the anonymous plugin's `isAnonymous`; the names are plural like the rest
+// (`usePlural`).
+
+/** Everyone who uses the app: guests and signed-in players alike. */
+export const users = pgTable("users", {
+  id: text().primaryKey(),
+  /** The name from the sign-in provider, or "Guest". */
+  name: text().notNull(),
+  /** Guests get a made-up address on a reserved domain, so this is never empty. */
+  email: text().notNull().unique(),
+  emailVerified: boolean().notNull().default(false),
+  image: text(),
+  /** A guest: no sign-in method yet. */
+  isAnonymous: boolean().notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text().primaryKey(),
+    /** The value in the session cookie. */
+    token: text().notNull().unique(),
+    userId: text()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    ipAddress: text(),
+    userAgent: text(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [index("sessions_user_idx").on(table.userId)],
+);
+
+/** The sign-in methods linked to a user, such as their Google or Twitch account. */
+export const accounts = pgTable(
+  "accounts",
+  {
+    id: text().primaryKey(),
+    userId: text()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The provider's own id for the user. */
+    accountId: text().notNull(),
+    providerId: text().notNull(),
+    // The provider's tokens, encrypted (`encryptOAuthTokens`). Nothing calls the providers with
+    // them yet.
+    accessToken: text(),
+    refreshToken: text(),
+    idToken: text(),
+    accessTokenExpiresAt: timestamp({ withTimezone: true }),
+    refreshTokenExpiresAt: timestamp({ withTimezone: true }),
+    scope: text(),
+    /** Unused: there's no email and password sign-in. */
+    password: text(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("accounts_provider_account_idx").on(table.providerId, table.accountId),
+    index("accounts_user_idx").on(table.userId),
+  ],
+);
+
+/** Short-lived values, such as the state of a sign-in that's waiting for its provider. */
+export const verifications = pgTable(
+  "verifications",
+  {
+    id: text().primaryKey(),
+    identifier: text().notNull(),
+    value: text().notNull(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [index("verifications_identifier_idx").on(table.identifier)],
+);
+
+/** Sign-in attempts per address, so every Worker instance sees the same count. */
+export const rateLimits = pgTable("rate_limits", {
+  id: text().primaryKey(),
+  key: text().notNull().unique(),
+  count: integer().notNull(),
+  /** Milliseconds since 1970. */
+  lastRequest: bigint({ mode: "number" }).notNull(),
+});
 
 export const players = pgTable("players", {
-  /** The id from whichever sign-in method created the player. */
-  id: text().primaryKey(),
+  /** The player's user, so deleting a user deletes everything they've logged. */
+  id: text()
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
   callsign: text().notNull(),
   /** Running total of the XP ledger, kept here so reads stay cheap. */
   xp: integer().notNull().default(0),
