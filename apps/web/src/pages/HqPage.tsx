@@ -70,7 +70,7 @@ export function HqPage() {
       {list.length === 0 ? (
         <Briefing />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-2">
             <section>
               <SectionTitle
@@ -265,7 +265,7 @@ function HqSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true">
       <Skeleton className="h-40" />
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Skeleton className="h-64 lg:col-span-2" />
         <Skeleton className="h-64" />
       </div>
