@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { ApiRequestError } from "../lib/api";
-import { GUEST_SIGN_IN_NOTE, type SessionUser } from "../lib/auth";
+import { GUEST_SIGN_IN_NOTE, displayName, type SessionUser } from "../lib/auth";
 import {
+  useCanSignIn,
   useDeleteAccount,
   useHealth,
   useLinkedProviders,
   useSession,
   useSignOut,
 } from "../lib/queries";
+import { ConfirmByEmail, EmailSignIn } from "./EmailSignIn";
 import { IconClose, IconUser } from "./icons";
 import { Sheet } from "./Sheet";
 import { ProviderButtons, StartOptions } from "./SignIn";
@@ -20,7 +22,7 @@ export function AccountButton() {
   if (session.isPending || session.isError) return null;
 
   const user = session.data?.user ?? null;
-  const label = !user ? "Sign in" : user.isAnonymous ? "Guest" : user.name;
+  const label = !user ? "Sign in" : user.isAnonymous ? "Guest" : displayName(user);
   return (
     <>
       <button
@@ -57,15 +59,15 @@ function Avatar({ user }: { user: SessionUser | null }) {
   }
   return (
     <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-signal/15 font-display text-sm font-bold text-signal">
-      {user.name.slice(0, 1).toUpperCase()}
+      {displayName(user).replace(/^@/, "").slice(0, 1).toUpperCase()}
     </span>
   );
 }
 
 function AccountPanel({ user, onClose }: { user: SessionUser | null; onClose: () => void }) {
-  const health = useHealth();
+  const canSignIn = useCanSignIn();
+  const [email, setEmail] = useState(false);
   const guest = Boolean(user?.isAnonymous);
-  const canSignIn = (health.data?.signIn.length ?? 0) > 0;
   return (
     <div>
       <header className="flex items-start justify-between gap-4 border-b border-line p-5">
@@ -74,9 +76,16 @@ function AccountPanel({ user, onClose }: { user: SessionUser | null; onClose: ()
             {!user ? "Get started" : guest ? "Not signed in" : "Signed in"}
           </p>
           <h2 className="truncate font-display text-2xl font-bold">
-            {!user ? "Join the mission" : guest ? "Guest" : user.name}
+            {!user ? "Join the mission" : guest ? "Guest" : displayName(user)}
           </h2>
-          {user && !guest && <p className="truncate text-sm text-mute">{user.email}</p>}
+          {user && !guest && (
+            <p className="truncate text-sm text-mute">
+              {user.name && user.displayUsername && (
+                <span className="text-ink">@{user.displayUsername} · </span>
+              )}
+              {user.email}
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -90,18 +99,20 @@ function AccountPanel({ user, onClose }: { user: SessionUser | null; onClose: ()
       <div className="space-y-5 p-5">
         {!user ? (
           <StartOptions onStarted={onClose} />
+        ) : guest && email ? (
+          <EmailSignIn onBack={() => setEmail(false)} onDone={onClose} />
         ) : guest ? (
           <>
             <p className="text-sm text-mute">
               {canSignIn ? GUEST_SIGN_IN_NOTE : "Your progress is saved in this browser."}
             </p>
-            <ProviderButtons />
+            <ProviderButtons onEmail={() => setEmail(true)} />
             <DeleteZone guest onDone={onClose} />
           </>
         ) : (
           <>
             <SignOutButton onDone={onClose} />
-            <DeleteZone guest={false} onDone={onClose} />
+            <DeleteZone guest={false} email={user.email} onDone={onClose} />
           </>
         )}
       </div>
@@ -126,8 +137,19 @@ function SignOutButton({ onDone }: { onDone: () => void }) {
 }
 
 /** Deleting asks twice. A guest "starts over"; an account is deleted. */
-function DeleteZone({ guest, onDone }: { guest: boolean; onDone: () => void }) {
+function DeleteZone({
+  guest,
+  email,
+  onDone,
+}: {
+  guest: boolean;
+  /** The account's address, where a code to sign in again can go. */
+  email?: string;
+  onDone: () => void;
+}) {
+  const health = useHealth();
   const [confirming, setConfirming] = useState(false);
+  const [signedInAgain, setSignedInAgain] = useState(false);
   const remove = useDeleteAccount();
   // Deleting an account needs a recent sign-in. Signing in again makes one.
   const needsSignIn =
@@ -163,11 +185,24 @@ function DeleteZone({ guest, onDone }: { guest: boolean; onDone: () => void }) {
           <p className="text-sm text-alert">
             For your safety, sign in again first. Then you can delete your account.
           </p>
+          {email && health.data?.email && (
+            <ConfirmByEmail
+              email={email}
+              onConfirmed={() => {
+                remove.reset();
+                setSignedInAgain(true);
+              }}
+            />
+          )}
           {/* Only this account's own sign-in methods: another could sign in to another account. */}
           {linked.data && <ProviderButtons only={linked.data} />}
         </>
+      ) : remove.isError ? (
+        <ErrorNotice error={remove.error} />
       ) : (
-        remove.isError && <ErrorNotice error={remove.error} />
+        signedInAgain && (
+          <p className="text-sm text-signal">You're signed in again. You can delete it now.</p>
+        )
       )}
     </div>
   );

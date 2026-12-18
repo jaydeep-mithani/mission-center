@@ -2,11 +2,12 @@ import { Pool } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import { z } from "zod";
 import { createApp } from "./app";
-import { createAuth, providerKeysFromEnv, type Auth } from "./auth";
+import { createAuth, providerKeysFromEnv, type Auth, type EmailSignIn } from "./auth";
 import { IgdbCatalog } from "./catalog/igdb";
 import type { CatalogProvider } from "./catalog/provider";
 import { SampleCatalog } from "./catalog/sample";
 import * as schema from "./db/schema";
+import { GmailMailer } from "./email/gmail";
 
 /** The Cloudflare Worker. Cloudflare serves the web app's files; only /api/* reaches this code. */
 
@@ -36,6 +37,14 @@ const envSchema = z.object({
   AUTH_DISCORD_CLIENT_SECRET: z.string().optional(),
   AUTH_TWITCH_CLIENT_ID: z.string().optional(),
   AUTH_TWITCH_CLIENT_SECRET: z.string().optional(),
+  // Signing in with a code sent by email, from a Gmail account, is offered once all four are set.
+  // The Turnstile keys are its bot check, so the form can't be used to flood inboxes.
+  EMAIL_GMAIL_ADDRESS: z
+    .email("EMAIL_GMAIL_ADDRESS must be the Gmail address emails come from.")
+    .optional(),
+  EMAIL_GMAIL_APP_PASSWORD: z.string().optional(),
+  AUTH_TURNSTILE_SITE_KEY: z.string().optional(),
+  AUTH_TURNSTILE_SECRET_KEY: z.string().optional(),
 });
 type WorkerEnv = z.infer<typeof envSchema>;
 
@@ -50,6 +59,19 @@ function catalogFor(env: WorkerEnv): CatalogProvider {
   return catalog;
 }
 
+/** Email sign-in and its bot check's public key, once all four of their settings are there. */
+function emailSignInFor(env: WorkerEnv): { email: EmailSignIn; turnstileSiteKey: string } | null {
+  const address = env.EMAIL_GMAIL_ADDRESS;
+  const appPassword = env.EMAIL_GMAIL_APP_PASSWORD;
+  const siteKey = env.AUTH_TURNSTILE_SITE_KEY;
+  const secretKey = env.AUTH_TURNSTILE_SECRET_KEY;
+  if (!address || !appPassword || !siteKey || !secretKey) return null;
+  return {
+    email: { mailer: new GmailMailer({ address, appPassword }), turnstileSecretKey: secretKey },
+    turnstileSiteKey: siteKey,
+  };
+}
+
 export default createApp({
   provide: async (c, next) => {
     const env = envSchema.parse(c.env);
@@ -58,15 +80,19 @@ export default createApp({
     const pool = new Pool({ connectionString: env.DATABASE_URL });
     const db = drizzle({ client: pool, schema, casing: "snake_case" });
     let auth: Auth | undefined;
+    const emailSignIn = emailSignInFor(env);
     c.set("db", db);
     c.set("catalog", catalogFor(env));
+    c.set("turnstileSiteKey", emailSignIn?.turnstileSiteKey ?? null);
     c.set("auth", () => {
       auth ??= createAuth({
         db,
         baseURL: env.BETTER_AUTH_URL,
         secret: env.BETTER_AUTH_SECRET,
         providers: providerKeysFromEnv(env),
+        ...(emailSignIn ? { email: emailSignIn.email } : {}),
         rateLimit: { ipHeader: "cf-connecting-ip" },
+        background: (task) => c.var.background(task),
       });
       return auth;
     });

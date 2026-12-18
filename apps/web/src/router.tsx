@@ -5,6 +5,7 @@ import { ErrorPage } from "./pages/ErrorPage";
 import { HangarPage, parseHangarTab } from "./pages/HangarPage";
 import { HqPage } from "./pages/HqPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { PrivacyPage } from "./pages/PrivacyPage";
 import { RecordPage, parseRecordView, type RecordView } from "./pages/RecordPage";
 import { ShelfPage } from "./pages/ShelfPage";
 
@@ -48,12 +49,19 @@ const recordRoute = createRoute({
   },
 });
 
+const privacyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/privacy",
+  component: PrivacyPage,
+});
+
 const routeTree = rootRoute.addChildren([
   hqRoute,
   hangarRoute,
   acquireRoute,
   shelfRoute,
   recordRoute,
+  privacyRoute,
 ]);
 
 export const router = createRouter({

@@ -28,3 +28,12 @@ AUTH_DISCORD_CLIENT_SECRET=
 # From a second Twitch application, not the IGDB one above.
 AUTH_TWITCH_CLIENT_ID=
 AUTH_TWITCH_CLIENT_SECRET=
+
+# EMAIL SIGN-IN: offered once all four are set. Emails come from a Gmail account, with an app
+# password (README.md, under "Deploying"). The Turnstile keys are the bot check on the form.
+# Cloudflare's test keys always pass: site key 1x00000000000000000000BB, secret key
+# 1x0000000000000000000000000000000AA.
+EMAIL_GMAIL_ADDRESS=
+EMAIL_GMAIL_APP_PASSWORD=
+AUTH_TURNSTILE_SITE_KEY=
+AUTH_TURNSTILE_SECRET_KEY=

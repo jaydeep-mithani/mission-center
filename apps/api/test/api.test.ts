@@ -47,7 +47,13 @@ describe("health and catalog", () => {
   it("reports health and the catalog in use", async () => {
     const response = await api.anonymous("GET", "/api/health");
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ ok: true, catalog: "sample", signIn: [] });
+    expect(response.body).toEqual({
+      ok: true,
+      catalog: "sample",
+      signIn: [],
+      email: true,
+      turnstileSiteKey: null,
+    });
   });
 
   it("searches the catalog", async () => {

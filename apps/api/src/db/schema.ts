@@ -33,13 +33,16 @@ const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow()
 const updatedAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
 
 // Sign-in tables, written and read by Better Auth (src/auth.ts). Their fields are Better Auth's core
-// schema plus the anonymous plugin's `isAnonymous`; the names are plural like the rest
-// (`usePlural`).
+// schema plus the anonymous plugin's `isAnonymous` and the username plugin's handles; the names are
+// plural like the rest (`usePlural`).
 
 /** Everyone who uses the app: guests and signed-in players alike. */
 export const users = pgTable("users", {
   id: text().primaryKey(),
-  /** The name from the sign-in provider, or "Guest". */
+  /**
+   * The display name: from the sign-in provider or chosen by the player, and "Guest" for guests.
+   * Empty for an email account until its owner picks one.
+   */
   name: text().notNull(),
   /** Guests get a made-up address on a reserved domain, so this is never empty. */
   email: text().notNull().unique(),
@@ -47,6 +50,10 @@ export const users = pgTable("users", {
   image: text(),
   /** A guest: no sign-in method yet. */
   isAnonymous: boolean().notNull().default(false),
+  /** The @handle in lower case, so it's unique regardless of case. Guests have none. */
+  username: text().unique(),
+  /** The handle as its owner typed it, capitals and all. */
+  displayUsername: text(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -88,7 +95,7 @@ export const accounts = pgTable(
     accessTokenExpiresAt: timestamp({ withTimezone: true }),
     refreshTokenExpiresAt: timestamp({ withTimezone: true }),
     scope: text(),
-    /** Unused: there's no email and password sign-in. */
+    /** Unused: email sign-in works with codes sent by email, not passwords. */
     password: text(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

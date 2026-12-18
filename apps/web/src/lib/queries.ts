@@ -1,19 +1,20 @@
-import type {
-  CatalogGame,
-  CatalogSearchDto,
-  DebriefInput,
-  DeletedMissionDto,
-  DiscoverDto,
-  DiscoverShelfId,
-  GameIntelDto,
-  HealthDto,
-  MissionDto,
-  MissionListDto,
-  MissionResultDto,
-  NewMissionInput,
-  ProfileDto,
-  ShelfPageDto,
-  SignInProvider,
+import {
+  handleProblem,
+  type CatalogGame,
+  type CatalogSearchDto,
+  type DebriefInput,
+  type DeletedMissionDto,
+  type DiscoverDto,
+  type DiscoverShelfId,
+  type GameIntelDto,
+  type HealthDto,
+  type MissionDto,
+  type MissionListDto,
+  type MissionResultDto,
+  type NewMissionInput,
+  type ProfileDto,
+  type ShelfPageDto,
+  type SignInProvider,
 } from "@mission-complete/core";
 import {
   keepPreviousData,
@@ -32,6 +33,7 @@ import { celebrationTitle } from "./celebrate";
 
 export const queryKeys = {
   health: ["health"] as const,
+  handle: (handle: string) => ["handles", handle.toLowerCase()] as const,
   session: ["session"] as const,
   linkedProviders: ["session", "providers"] as const,
   profile: ["profile"] as const,
@@ -49,6 +51,12 @@ export function useHealth() {
     queryFn: () => api<HealthDto>("/health"),
     staleTime: Number.POSITIVE_INFINITY,
   });
+}
+
+/** Whether this server offers any way to sign in: a code by email, or a provider. */
+export function useCanSignIn() {
+  const health = useHealth();
+  return Boolean(health.data && (health.data.email || health.data.signIn.length > 0));
 }
 
 /** Who's using the app: a guest or a signed-in player, or null before anyone has started. */
@@ -106,6 +114,96 @@ export function useSignIn() {
       return orThrow(
         authClient.signIn.social({ provider, callbackURL: here, errorCallbackURL: here }),
       );
+    },
+  });
+}
+
+/**
+ * After signing in without leaving the page: the new session, then the player's data afresh,
+ * since a guest's may have moved to the account or been replaced by the account's own.
+ */
+async function settleSignIn(queryClient: QueryClient) {
+  const session = await queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 });
+  queryClient.removeQueries({ queryKey: queryKeys.linkedProviders });
+  await Promise.all([
+    queryClient.resetQueries({ queryKey: queryKeys.profile }),
+    queryClient.resetQueries({ queryKey: queryKeys.missions }),
+  ]);
+  return session?.user ?? null;
+}
+
+/**
+ * Emails a code to sign in or create an account with. `captcha` is the bot check's token, when the
+ * server asks for one.
+ */
+export function useSendCode() {
+  return useMutation({
+    mutationFn: ({ email, captcha }: { email: string; captcha: string | null }) =>
+      orThrow(
+        authClient.emailOtp.sendVerificationOtp(
+          { email, type: "sign-in" },
+          captcha ? { headers: { "x-captcha-response": captcha } } : undefined,
+        ),
+      ),
+  });
+}
+
+/**
+ * Signs in with an emailed code, creating the account when the address has none, named as the form
+ * asked. An address that already has an account signs in to it unchanged. A guest's progress
+ * moves to the account, unless it has its own.
+ */
+export function useSignInWithCode() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      email,
+      code,
+      name,
+      handle,
+    }: {
+      email: string;
+      code: string;
+      name?: string;
+      handle?: string;
+    }) => {
+      await orThrow(
+        authClient.signIn.emailOtp({
+          email,
+          otp: code,
+          ...(name ? { name } : {}),
+          ...(handle ? { username: handle, displayUsername: handle } : {}),
+        }),
+      );
+      return settleSignIn(queryClient);
+    },
+  });
+}
+
+/** Whether nobody has a handle yet. Only asked about handles that follow the rules. */
+export function useHandleAvailability(handle: string) {
+  return useQuery({
+    queryKey: queryKeys.handle(handle),
+    queryFn: () => orThrow(authClient.isUsernameAvailable({ username: handle })),
+    select: (result) => result?.available ?? false,
+    enabled: handle !== "" && handleProblem(handle) === null,
+    staleTime: 30_000,
+  });
+}
+
+/** Changes the signed-in player's display name, handle or both. */
+export function useUpdateNames() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ name, handle }: { name?: string; handle?: string }) => {
+      await orThrow(
+        authClient.updateUser({
+          ...(name !== undefined ? { name } : {}),
+          ...(handle !== undefined ? { username: handle, displayUsername: handle } : {}),
+        }),
+      );
+      await queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.profile });
     },
   });
 }

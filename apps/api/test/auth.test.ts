@@ -148,6 +148,23 @@ describe("sign-in", () => {
     expect(await userExists(guest.id)).toBe(false);
   });
 
+  it("gives accounts from sign-in providers a handle made from their name", async () => {
+    const browser = api.newBrowser();
+    await signInWithDiscord(browser, {
+      id: "100000000000000042",
+      name: "Grace Hopper",
+      email: "grace.hopper@example.com",
+    });
+    const session = await browser.call<{ user: { username: string; displayUsername: string } }>(
+      "GET",
+      "/api/auth/get-session",
+    );
+    expect(session.body.user).toMatchObject({
+      username: "grace_hopper",
+      displayUsername: "Grace_Hopper",
+    });
+  });
+
   it("keeps an account's own progress when a guest signs in to it", async () => {
     const account = { id: "100000000000000002", name: "Grace", email: "grace@example.com" };
     const firstDevice = api.newBrowser();

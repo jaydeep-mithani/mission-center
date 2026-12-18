@@ -1,4 +1,5 @@
 // Request schemas are a separate entry, `@mission-complete/core/schemas`, so clients don't load Zod.
+export * from "./accounts";
 export * from "./achievements";
 export * from "./contracts";
 export * from "./dates";
