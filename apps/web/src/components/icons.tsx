@@ -99,6 +99,13 @@ export const IconChevronDown = (props: IconProps) => (
   </Icon>
 );
 
+export const IconMail = (props: IconProps) => (
+  <Icon {...props}>
+    <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
+    <path d="m4 7 8 6 8-6" />
+  </Icon>
+);
+
 export const IconUser = (props: IconProps) => (
   <Icon {...props}>
     <circle cx="12" cy="8" r="3.75" />

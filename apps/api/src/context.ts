@@ -16,6 +16,8 @@ export interface AppVariables {
    * most catalog requests never need it.
    */
   auth: () => Auth;
+  /** The public key for the email form's bot check (Cloudflare Turnstile). Null without one. */
+  turnstileSiteKey: string | null;
   /** The signed-in player, read by the /api/me routes. Null when nobody is signed in. */
   player: Player | null;
   /** The caller's IANA time zone, from the X-Timezone header, for "once a day" rules. UTC if absent. */

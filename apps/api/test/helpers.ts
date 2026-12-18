@@ -10,6 +10,7 @@ import { createAuth, type ProviderKeysByName } from "../src/auth";
 import type { CatalogProvider } from "../src/catalog/provider";
 import { SampleCatalog } from "../src/catalog/sample";
 import { openLocalDatabase } from "../src/db/local";
+import type { Mailer, OutgoingEmail } from "../src/email/mailer";
 
 /** Where the tests pretend the site is. */
 export const SITE = "http://localhost:5173";
@@ -171,6 +172,37 @@ export interface TestApiOptions {
   providers?: ProviderKeysByName;
   /** As in local development: the player from before accounts, for the first user to take over. */
   adoptPlayerId?: string;
+  /** Offer sign-in by emailed code, as when the server can send email. On unless false. */
+  email?: boolean;
+  /** A made-up Turnstile secret, to require the bot check before codes are sent. */
+  turnstileSecretKey?: string;
+}
+
+/** Keeps what the app sends, for tests to read. */
+export class MemoryMailer implements Mailer {
+  readonly sent: OutgoingEmail[] = [];
+  /** Fails every send while true, as when Gmail can't be reached. */
+  failing = false;
+
+  send(email: OutgoingEmail): Promise<void> {
+    if (this.failing) return Promise.reject(new Error("The mail server didn't answer"));
+    this.sent.push(email);
+    return Promise.resolve();
+  }
+
+  /** Everything sent to one address, oldest first. */
+  to(address: string): OutgoingEmail[] {
+    return this.sent.filter((email) => email.to === address);
+  }
+
+  /** The last code sent to an address. */
+  lastCode(address: string): string {
+    const code = this.to(address)
+      .at(-1)
+      ?.subject.match(/^(\d{6}) /)?.[1];
+    if (!code) throw new Error(`No code was sent to ${address}`);
+    return code;
+  }
 }
 
 /** Someone using the app in their own browser, with their own cookies. */
@@ -194,15 +226,22 @@ function parseBody(text: string): unknown {
  * The real app on an in-memory Postgres, with real sign-in. Each test gets its own guest,
  * picked with `as(label)`, so tests can share one database without seeing each other's data.
  */
-export async function createTestApi({ providers = {}, adoptPlayerId }: TestApiOptions = {}) {
+export async function createTestApi({
+  providers = {},
+  adoptPlayerId,
+  email = true,
+  turnstileSecretKey,
+}: TestApiOptions = {}) {
   const { db, close } = await openLocalDatabase();
   let now = new Date("2026-12-09T12:00:00Z");
   const catalog = new TestCatalog();
+  const mailer = new MemoryMailer();
   const auth = createAuth({
     db,
     baseURL: SITE,
     secret: "a-test-secret-long-enough-for-better-auth",
     providers,
+    ...(email ? { email: { mailer, ...(turnstileSecretKey ? { turnstileSecretKey } : {}) } } : {}),
     ...(adoptPlayerId ? { adoptPlayerId } : {}),
   });
 
@@ -212,6 +251,7 @@ export async function createTestApi({ providers = {}, adoptPlayerId }: TestApiOp
       const background: Promise<unknown>[] = [];
       c.set("db", db);
       c.set("catalog", catalog);
+      c.set("turnstileSiteKey", turnstileSecretKey ? "a-turnstile-site-key" : null);
       c.set("auth", () => auth);
       c.set("background", (task) => {
         background.push(task);
@@ -239,10 +279,10 @@ export async function createTestApi({ providers = {}, adoptPlayerId }: TestApiOp
       return { status: response.status, body: parseBody(text) as T, headers: response.headers };
     };
 
-  /** A browser that hasn't signed in yet. */
-  function newBrowser(): Omit<TestPlayer, "id"> {
+  /** A browser that hasn't signed in yet, sending `headers` with every request. */
+  function newBrowser(headers: Record<string, string> = {}): Omit<TestPlayer, "id"> {
     const cookies = new CookieJar();
-    return { cookies, call: caller(cookies) };
+    return { cookies, call: caller(cookies, headers) };
   }
 
   /** Starts a new guest, as the web app's "Continue as guest" button does. */
@@ -256,14 +296,38 @@ export async function createTestApi({ providers = {}, adoptPlayerId }: TestApiOp
     return { id: response.body.user.id, ...browser };
   }
 
+  /**
+   * Asks for a code for `email` and signs in with it, as the email form does. `fields` are what
+   * the form's Create account tab adds: a display name and handle.
+   */
+  async function signInWithCode(
+    browser: Pick<TestPlayer, "call">,
+    email: string,
+    fields: { name?: string; username?: string } = {},
+  ) {
+    const sent = await browser.call("POST", "/api/auth/email-otp/send-verification-otp", {
+      email,
+      type: "sign-in",
+    });
+    if (sent.status !== 200) throw new Error(`Sending a code failed with ${sent.status}`);
+    return browser.call<{ user: { id: string } }>("POST", "/api/auth/sign-in/email-otp", {
+      email,
+      otp: mailer.lastCode(email),
+      ...fields,
+      ...(fields.username ? { displayUsername: fields.username } : {}),
+    });
+  }
+
   const guests = new Map<string, Promise<TestPlayer>>();
 
   return {
     db,
     catalog,
+    mailer,
     close,
     newBrowser,
     newGuest,
+    signInWithCode,
     /** Calls the API as the guest called `label`, who starts on first use, optionally from a time zone. */
     as(label: string, timeZone?: string): Caller {
       return async <T>(method: string, path: string, body?: unknown) => {

@@ -159,6 +159,10 @@ export interface HealthDto {
   catalog: CatalogSource;
   /** The sign-in providers this server has keys for, in display order. */
   signIn: SignInProvider[];
+  /** Whether people can create an account, or sign in, with a code sent to their email. */
+  email: boolean;
+  /** The public key for the email form's bot check (Cloudflare Turnstile), when it has one. */
+  turnstileSiteKey: string | null;
 }
 
 export interface CatalogSearchDto {

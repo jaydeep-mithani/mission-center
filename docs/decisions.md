@@ -211,3 +211,33 @@ Smart Placement, which picks a location by itself, wasn't used. It only moves a 
 - A refresh costs two IGDB requests, however many games it covers.
 - Migration 0003 marks every saved copy as old, so each hangar picks up the new endless guess and the skull on its first load after the release.
 - A game IGDB no longer has keeps its saved copy, and is checked again a week later.
+
+## 18. Email accounts sign in with codes, not passwords
+
+**Context.** People asked for a way to make an account without Google, Discord or Twitch. The usual way is an email address and a password, but storing a password safely means hashing it slowly on purpose. Better Auth's hash (scrypt) took about 75 ms of CPU per sign-in when measured, and Cloudflare's free plan stops a Worker request after 10 ms of CPU.
+
+**Decision.** Creating an account and signing in both work with a 6-digit code sent by email, through Better Auth's email OTP plugin. The code also proves the address is real, so there's no separate verification step.
+
+- Codes work for 10 minutes and allow 5 wrong tries. They're stored hashed.
+- Sending a code answers the same for every address, so the form can't be used to find out who has an account. Create account with an address that has one signs in to it, changing nothing.
+- A Cloudflare Turnstile check comes before a code is sent, then a limit per network address and a limit of 5 codes an hour per email address. Better Auth logs a failed send and answers as if it worked, so the API passes the failure on, and the form says so.
+- Everyone who isn't a guest gets a unique @handle and a display name. A taken handle is swapped for a free one made from the name, so a code is never spent on a refusal.
+
+**Consequences.**
+
+- There's no password to forget, leak or reset. Signing in on a new device needs access to the inbox.
+- Each sign-in sends an email, which counts against the sending limit (decision 19).
+- Moving to Workers Paid, with 30 s of CPU per request, would allow passwords. They could be added beside codes without changing any account.
+
+## 19. Emails go out through Gmail for now
+
+**Context.** Sign-in codes need an email service that a Worker can use. Cloudflare's Email Service and Resend both need a domain of the app's own, and Cloudflare's also needs Workers Paid. The app runs on its `workers.dev` address and has no domain yet.
+
+**Decision.** The Worker sends from the app's Gmail account over SMTP, with an app password and the `worker-mailer` library, which uses Cloudflare's TCP sockets. Locally, emails are printed in the API's terminal instead.
+
+**Consequences.**
+
+- Gmail allows about 500 emails a day, which covers sign-in codes for now.
+- Emails come from a `gmail.com` address, not the app's own domain.
+- Changing the account's password revokes the app password, and sending stops until a new one is set.
+- Only `src/email/gmail.ts` knows about Gmail. A domain and another service can replace it by changing that file and the Worker's settings.

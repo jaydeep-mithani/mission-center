@@ -6,6 +6,7 @@ import { isSoundOn, setSoundOn } from "../lib/sound";
 import { RewardsProvider } from "../rewards/RewardsProvider";
 import { AccountButton } from "./AccountMenu";
 import { ProgressBar } from "./badges";
+import { NamePrompt } from "./EmailSignIn";
 import {
   IconCrosshair,
   IconHangar,
@@ -103,6 +104,9 @@ export function AppShell() {
           className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-10 md:px-6 md:pb-12"
         >
           <SignInError />
+          {session.data && !session.data.user.isAnonymous && !session.data.user.name && (
+            <NamePrompt user={session.data.user} />
+          )}
           {!needsPlayer ? (
             <Outlet />
           ) : session.isError ? (
@@ -169,6 +173,13 @@ function Footer() {
     <footer className="mx-auto w-full max-w-6xl px-4 pb-28 text-center text-[0.6875rem] text-mute/80 md:px-6 md:pb-6">
       {health.data?.catalog === "igdb" ? (
         <p>
+          <Link
+            to="/privacy"
+            className="underline decoration-mute/30 underline-offset-2 hover:text-ink hover:decoration-current"
+          >
+            Privacy
+          </Link>
+          {" · "}
           Game data from{" "}
           <a
             href="https://www.igdb.com"
@@ -181,7 +192,16 @@ function Footer() {
           .
         </p>
       ) : (
-        <p>Running on the built-in sample catalog. Add IGDB keys to search every game.</p>
+        <p>
+          <Link
+            to="/privacy"
+            className="underline decoration-mute/30 underline-offset-2 hover:text-ink hover:decoration-current"
+          >
+            Privacy
+          </Link>
+          {" · "}
+          Running on the built-in sample catalog. Add IGDB keys to search every game.
+        </p>
       )}
     </footer>
   );

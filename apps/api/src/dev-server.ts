@@ -7,6 +7,7 @@ import { IgdbCatalog } from "./catalog/igdb";
 import type { CatalogProvider } from "./catalog/provider";
 import { SampleCatalog } from "./catalog/sample";
 import { openLocalDatabase } from "./db/local";
+import { ConsoleMailer } from "./email/console";
 
 /**
  * The API on Node for local development, with PGlite instead of Neon, so there's nothing to set
@@ -40,11 +41,23 @@ const catalog: CatalogProvider =
     ? new IgdbCatalog({ clientId: IGDB_CLIENT_ID, clientSecret: IGDB_CLIENT_SECRET })
     : new SampleCatalog();
 
+// Email sign-in codes are printed in this terminal instead of being sent. The bot check is off
+// unless both Turnstile keys are in .env: Cloudflare's test keys work for trying it.
+const { AUTH_TURNSTILE_SITE_KEY, AUTH_TURNSTILE_SECRET_KEY } = process.env;
+const turnstile =
+  AUTH_TURNSTILE_SITE_KEY && AUTH_TURNSTILE_SECRET_KEY
+    ? { siteKey: AUTH_TURNSTILE_SITE_KEY, secretKey: AUTH_TURNSTILE_SECRET_KEY }
+    : null;
+
 const auth = createAuth({
   db,
   baseURL: SITE_URL,
   secret: process.env.BETTER_AUTH_SECRET || localSecret(".data/auth-secret"),
   providers: providerKeysFromEnv(process.env),
+  email: {
+    mailer: new ConsoleMailer(".data/outbox"),
+    ...(turnstile ? { turnstileSecretKey: turnstile.secretKey } : {}),
+  },
   trustedOrigins: ["http://127.0.0.1:5173"],
   adoptPlayerId: PLAYER_BEFORE_ACCOUNTS,
 });
@@ -54,6 +67,7 @@ const app = createApp({
   provide: async (c, next) => {
     c.set("db", db);
     c.set("catalog", catalog);
+    c.set("turnstileSiteKey", turnstile?.siteKey ?? null);
     c.set("auth", () => auth);
     c.set("background", (task) => {
       void task.catch((error: unknown) => console.error("Background work failed:", error));
@@ -63,7 +77,7 @@ const app = createApp({
 });
 
 const server = serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, ({ port }) => {
-  const signIn = ["guests", ...signInProviders(auth)].join(", ");
+  const signIn = ["guests", "email codes (printed here)", ...signInProviders(auth)].join(", ");
   console.log(`Mission Complete API on http://127.0.0.1:${port} (catalog: ${catalog.source})`);
   console.log(`Database in ${DATA_DIR}. Sign-in for ${SITE_URL}: ${signIn}`);
 });

@@ -11,6 +11,7 @@ import { z } from "zod";
 import { readSession } from "../auth";
 import type { AppEnv, Player } from "../context";
 import { ApiError } from "../errors";
+import { ensureHandle } from "../handles";
 import { createMission, debriefMission, deleteMission, listMissions } from "../services/missions";
 import { getProfile } from "../services/profile";
 import { onInvalid } from "../validation";
@@ -34,9 +35,10 @@ const scope = (c: Context<AppEnv>) => ({
 /** Everything about the signed-in player. Answers 401 when nobody is signed in. */
 export const meRoutes = new Hono<AppEnv>()
   .use(async (c, next) => {
-    const { player, cookies } = await readSession(c.var.auth(), c.req.raw.headers);
+    const { player, needsHandle, cookies } = await readSession(c.var.auth(), c.req.raw.headers);
     c.set("player", player);
-    signedIn(c);
+    const { id, callsign } = signedIn(c);
+    if (needsHandle) await ensureHandle(c.var.db, { id, name: callsign });
     await next();
     c.header("Cache-Control", "no-store");
     for (const cookie of cookies) c.header("Set-Cookie", cookie, { append: true });

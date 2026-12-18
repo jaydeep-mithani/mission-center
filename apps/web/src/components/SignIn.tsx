@@ -1,9 +1,16 @@
 import type { SignInProvider } from "@mission-complete/core";
 import { useRouter, useRouterState } from "@tanstack/react-router";
-import type { ComponentType, SVGProps } from "react";
+import { useState, type ComponentType, type SVGProps } from "react";
 import { GUEST_SIGN_IN_NOTE, PROVIDER_NAMES, signInErrorMessage } from "../lib/auth";
-import { pageWithoutSignInError, useContinueAsGuest, useHealth, useSignIn } from "../lib/queries";
-import { IconClose, LogoDiscord, LogoGoogle, LogoTwitch } from "./icons";
+import {
+  pageWithoutSignInError,
+  useCanSignIn,
+  useContinueAsGuest,
+  useHealth,
+  useSignIn,
+} from "../lib/queries";
+import { EmailSignIn, EmailSignInSheet } from "./EmailSignIn";
+import { IconClose, IconMail, LogoDiscord, LogoGoogle, LogoTwitch } from "./icons";
 import { Button, ErrorNotice, Panel } from "./ui";
 
 const PROVIDER_LOOKS: Record<
@@ -19,23 +26,30 @@ const PROVIDER_LOOKS: Record<
   twitch: { logo: LogoTwitch, className: "bg-[#9146ff] text-white hover:bg-[#772ce8]" },
 };
 
+const SIGN_IN_BUTTON =
+  "inline-flex min-h-11 items-center justify-center gap-3 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors disabled:cursor-wait disabled:opacity-70";
+
 /**
- * "Continue with …" for each provider the server has keys for, or only those in `only`. Nothing
- * when there are none. In a row on wider screens when `row` is set.
+ * "Continue with …" for each provider the server has keys for, or only those in `only`, and with
+ * email when there's `onEmail` and the server can send codes. Nothing when there are none. In a row
+ * on wider screens when `row` is set.
  */
 export function ProviderButtons({
   row = false,
   only,
+  onEmail,
 }: {
   row?: boolean;
   only?: readonly string[];
+  onEmail?: () => void;
 }) {
   const health = useHealth();
   const signIn = useSignIn();
   const providers = (health.data?.signIn ?? []).filter(
     (provider) => !only || only.includes(provider),
   );
-  if (providers.length === 0) return null;
+  const email = onEmail !== undefined && health.data?.email === true;
+  if (providers.length === 0 && !email) return null;
 
   return (
     <div className={row ? "w-full sm:w-auto" : ""}>
@@ -49,7 +63,7 @@ export function ProviderButtons({
               type="button"
               disabled={signIn.isPending}
               onClick={() => signIn.mutate(provider)}
-              className={`inline-flex min-h-11 items-center justify-center gap-3 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors disabled:cursor-wait disabled:opacity-70 ${look}`}
+              className={`${SIGN_IN_BUTTON} ${look}`}
             >
               <Logo width={18} height={18} />
               {signIn.isPending && signIn.variables === provider
@@ -58,6 +72,16 @@ export function ProviderButtons({
             </button>
           );
         })}
+        {email && (
+          <button
+            type="button"
+            onClick={onEmail}
+            className={`${SIGN_IN_BUTTON} border border-line bg-raised text-ink hover:border-signal/50`}
+          >
+            <IconMail width={18} height={18} />
+            Continue with email
+          </button>
+        )}
       </div>
       {signIn.isError && (
         <div className="mt-2">
@@ -70,10 +94,11 @@ export function ProviderButtons({
 
 /** The two ways in: continue as a guest straight away, or sign in. */
 export function StartOptions({ onStarted }: { onStarted?: () => void }) {
-  const health = useHealth();
+  const canSignIn = useCanSignIn();
   const guest = useContinueAsGuest();
-  const canSignIn = (health.data?.signIn.length ?? 0) > 0;
+  const [email, setEmail] = useState(false);
 
+  if (email) return <EmailSignIn onBack={() => setEmail(false)} onDone={onStarted} />;
   return (
     <div className="space-y-4">
       <Button
@@ -92,7 +117,7 @@ export function StartOptions({ onStarted }: { onStarted?: () => void }) {
             or sign in to keep your progress on every device
             <span aria-hidden="true" className="h-px flex-1 bg-line" />
           </p>
-          <ProviderButtons />
+          <ProviderButtons onEmail={() => setEmail(true)} />
           <p className="text-xs text-mute">
             Guests can sign in later and move their progress to a new account.
           </p>
@@ -125,8 +150,9 @@ export function Welcome() {
 
 /** A nudge on HQ for guests with progress worth keeping. */
 export function GuestNotice() {
-  const health = useHealth();
-  if (!health.data?.signIn.length) return null;
+  const canSignIn = useCanSignIn();
+  const [email, setEmail] = useState(false);
+  if (!canSignIn) return null;
 
   return (
     <Panel className="border-xp/30">
@@ -135,8 +161,9 @@ export function GuestNotice() {
           <p className="hud-label text-xp">Guest account</p>
           <p className="mt-1 text-sm text-mute">{GUEST_SIGN_IN_NOTE}</p>
         </div>
-        <ProviderButtons row />
+        <ProviderButtons row onEmail={() => setEmail(true)} />
       </div>
+      {email && <EmailSignInSheet onClose={() => setEmail(false)} />}
     </Panel>
   );
 }

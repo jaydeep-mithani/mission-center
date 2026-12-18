@@ -24,7 +24,7 @@ Every rule and number is in [the game design](docs/game-design.md).
 - **Shut-down games:** a skull marks online games whose servers are gone for good, like Concord. They can still be tracked, for the time you put in.
 - **Service record:** your rank, then three tabs. Stats is a dashboard of your lifetime playtime, collection, finish rate, the last 12 weeks of XP, platforms and genres, and every chart has a table view. Achievements has all 56 in 9 categories with your progress on each, folded on phones. Then the XP log.
 - **Built for phones:** bottom navigation, bottom sheets, and a short vibration on big moments. Sound effects can be muted, and reduced-motion settings are respected.
-- **Start now, sign in later:** visitors can use the app straight away as guests. Signing in with Google, Discord or Twitch keeps your progress on every device, and a guest who signs in to a new account keeps everything they've logged. Guests can start over, and players can delete their account with everything in it.
+- **Start now, sign in later:** visitors can use the app straight away as guests. Signing in keeps your progress on every device, with a code sent by email or with Google, Discord or Twitch. There's no password to remember. A guest who signs in to a new account keeps everything they've logged. Every account has a unique @handle and a display name. Guests can start over, and players can delete their account with everything in it.
 - **Fair XP:** rewards can't be farmed by editing the same game back and forth. See [fair play](docs/game-design.md#fair-play).
 
 ## Status
@@ -42,7 +42,8 @@ Mission Complete is in active development. This release is the web app and its A
 | Web       | React 19, Vite, TanStack Router and Query, Tailwind CSS 4, Motion                         |
 | API       | Hono on Cloudflare Workers, Zod validation                                                |
 | Database  | Neon Postgres with Drizzle ORM. PGlite (Postgres in WebAssembly) for local dev and tests  |
-| Accounts  | Better Auth: guests, and sign-in with Google, Discord and Twitch                          |
+| Accounts  | Better Auth: guests, sign-in codes by email, and sign-in with Google, Discord and Twitch  |
+| Email     | Gmail over SMTP with worker-mailer. Cloudflare Turnstile keeps bots off the email form    |
 | Game data | IGDB, with a copy of each tracked game kept in Postgres                                   |
 | Shared    | `@mission-complete/core`: the rules engine and API contracts, used by the API and the web |
 | Tooling   | pnpm workspaces, Turborepo, TypeScript, ESLint, Prettier, Vitest, GitHub Actions          |
@@ -87,7 +88,9 @@ pnpm install
 pnpm dev
 ```
 
-Then open http://localhost:5173 and select **Continue as guest** to look around, with a built-in sample of 40 games. To search every game and to offer sign-in, [add keys](#settings).
+Then open http://localhost:5173 and select **Continue as guest** to look around, with a built-in sample of 40 games. To search every game and to offer sign-in with Google, Discord or Twitch, [add keys](#settings).
+
+**Continue with email** works without keys. Locally, codes aren't sent: they're printed in the terminal running `pnpm dev`.
 
 `pnpm dev` starts two things:
 
@@ -104,7 +107,7 @@ PGLITE_DIR=.data/pglite-copy
 
 ## Settings
 
-Mission Complete runs without any settings. Adding keys turns on two things: the full game catalog, and sign-in.
+Mission Complete runs without any settings. Adding keys turns on the full game catalog and sign-in with Google, Discord and Twitch. [Email sign-in](#email-sign-in) works without keys.
 
 For local development, every key goes in one file, `apps/api/.env`. Create it from the template, in the repository's root folder. Git ignores it, so your keys stay on your machine.
 
@@ -120,6 +123,7 @@ Keys come in pairs, an ID and a secret. Fill in both to turn something on, or le
 | `AUTH_GOOGLE_CLIENT_ID`<br>`AUTH_GOOGLE_CLIENT_SECRET`   | The "Continue with Google" button                | [A Google OAuth client](#google-sign-in)         |
 | `AUTH_DISCORD_CLIENT_ID`<br>`AUTH_DISCORD_CLIENT_SECRET` | The "Continue with Discord" button               | [A Discord application](#discord-sign-in)        |
 | `AUTH_TWITCH_CLIENT_ID`<br>`AUTH_TWITCH_CLIENT_SECRET`   | The "Continue with Twitch" button                | [A second Twitch application](#twitch-sign-in)   |
+| `AUTH_TURNSTILE_SITE_KEY`<br>`AUTH_TURNSTILE_SECRET_KEY` | The bot check on the email form                  | [Cloudflare's test keys](#email-sign-in)         |
 
 Two of these pairs come from Twitch, because it does two separate jobs here:
 
@@ -180,17 +184,30 @@ This is a second Twitch application, separate from the IGDB one.
 3. Copy the **Client ID** into `AUTH_TWITCH_CLIENT_ID`.
 4. Select **New Secret** and copy the secret into `AUTH_TWITCH_CLIENT_SECRET`.
 
+### Email sign-in
+
+Email sign-in needs no keys locally. Codes aren't sent: each email is printed in the terminal running `pnpm dev`, and saved as a web page in `apps/api/.data/outbox`, so you can see how it looks.
+
+The bot check on the email form, Cloudflare Turnstile, stays off locally until both of its keys are set. To try it, use Cloudflare's test keys, which always pass without showing anything:
+
+```sh
+AUTH_TURNSTILE_SITE_KEY=1x00000000000000000000BB
+AUTH_TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+```
+
+The live site sends real emails, from a Gmail account. [Deploying](#deploying) has the steps.
+
 ### Check your keys
 
 Restart `pnpm dev`. The API says what it found:
 
 ```text
 Mission Complete API on http://127.0.0.1:8787 (catalog: igdb)
-Database in .data/pglite. Sign-in for http://localhost:5173: guests, google, discord, twitch
+Database in .data/pglite. Sign-in for http://localhost:5173: guests, email codes (printed here), google, discord, twitch
 ```
 
 - **Game data:** `catalog: igdb` means the IGDB keys are in. Without them it's `catalog: sample`.
-- **Sign-in:** each provider listed after `guests` has a "Continue with" button. To see them, open http://localhost:5173 and select the account button at the top right.
+- **Sign-in:** each provider listed after `email codes` has a "Continue with" button. To see them, open http://localhost:5173 and select the account button at the top right.
 
 If something isn't right:
 
@@ -233,7 +250,36 @@ The free plans of Cloudflare Workers and Neon cover this.
 
    With the address above, Google's is `https://app.<your-subdomain>.workers.dev/api/auth/callback/google`.
 
-4. **Deploy**, from GitHub or by hand.
+4. **Turn on email sign-in.** It needs a Gmail account to send codes from, and a Cloudflare Turnstile widget, the check that keeps bots off the form. Until all four of its secrets are set, the live site works as before, without email sign-in. Run the `secret put` commands below in `apps/api`, and paste each value when Wrangler asks for it.
+
+   1. **Make a Gmail app password.** Sign in to the Google account the emails should come from, such as the app's own Gmail. Then:
+      1. Open [2-Step Verification](https://myaccount.google.com/signinoptions/twosv) and turn it on, if it isn't on already. App passwords need it. Use a phone or an authenticator app for the second step, because an account that only uses security keys can't make app passwords.
+      2. Open [App passwords](https://myaccount.google.com/apppasswords). Enter a name you'll recognize, such as `Mission Complete Worker`, and select **Create**.
+      3. Google shows a 16-letter password once, so keep its window open until it's pasted. Copy it, run `pnpm wrangler secret put EMAIL_GMAIL_APP_PASSWORD` and paste it. Spaces in it don't matter.
+      4. Run `pnpm wrangler secret put EMAIL_GMAIL_ADDRESS` and enter the Gmail address, such as `name@gmail.com`.
+
+   2. **Make a Turnstile widget.** Open [Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) in the Cloudflare dashboard and select **Add widget**. Then fill in the form:
+      - **Widget name:** one you'll recognize, such as `Mission Complete sign-in`.
+      - **Region:** **Rest of World**, unless the visitors are in China. It can't be changed later.
+      - **Hostname management:** add the site's host name, `app.<your-subdomain>.workers.dev`, without `https://`.
+      - **Widget mode:** **Managed**. Cloudflare asks for a tick only when a visitor looks like a bot, and the app keeps the check out of sight otherwise.
+      - **Pre-clearance support:** leave it off.
+
+      Select **Create**. The next page shows two keys:
+      1. Copy the **Site Key**. Run `pnpm wrangler secret put AUTH_TURNSTILE_SITE_KEY` and paste it.
+      2. Copy the **Secret Key**. Run `pnpm wrangler secret put AUTH_TURNSTILE_SECRET_KEY` and paste it.
+
+   You can add the four secrets in the Cloudflare dashboard instead. Open the Worker on the **Workers & Pages** page, then **Settings**, and select **Add** under **Variables and Secrets**. Choose the type **Secret** for each.
+
+   If the live site doesn't offer email sign-in, or codes don't arrive:
+
+   | What you see                    | What to do                                                                                                                                                                                                                                                             |
+   | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | No "Continue with email" button | One of the four secrets is missing, or its name is misspelled.                                                                                                                                                                                                         |
+   | "The code couldn't be sent"     | Open the Worker's logs in the dashboard and look for `Couldn't send a code`. An authentication error means Gmail refused the app password. Google revokes app passwords when the account's password changes, so make a new one and replace `EMAIL_GMAIL_APP_PASSWORD`. |
+   | "The bot check didn't pass"     | The two Turnstile keys come from different widgets, or the widget's host names don't include the site's.                                                                                                                                                               |
+
+5. **Deploy**, from GitHub or by hand.
 
    **From GitHub.** The CI workflow deploys every push to `main` once the checks pass. It applies new migrations to the database first, then deploys the Worker. It needs three settings, which go on GitHub under the repository's **Settings**, then **Secrets and variables** > **Actions**.
 

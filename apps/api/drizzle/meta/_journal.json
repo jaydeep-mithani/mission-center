@@ -29,6 +29,13 @@
       "when": 1797577930763,
       "tag": "0003_shut_down_games",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797595443129,
+      "tag": "0004_handles",
+      "breakpoints": true
     }
   ]
 }

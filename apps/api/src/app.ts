@@ -4,7 +4,7 @@ import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { logger } from "hono/logger";
 import { secureHeaders } from "hono/secure-headers";
-import { signInProviders } from "./auth";
+import { offersEmailSignIn, signInProviders } from "./auth";
 import { CatalogUnavailableError } from "./catalog/provider";
 import type { AppEnv } from "./context";
 import { ApiError, errorBody } from "./errors";
@@ -47,14 +47,19 @@ export function createApp({ provide, clock = () => new Date(), log = false }: Ap
   });
   app.use("/api/*", provide);
 
-  app.get("/api/health", (c) =>
-    c.json<HealthDto>({
+  app.get("/api/health", (c) => {
+    const auth = c.var.auth();
+    const email = offersEmailSignIn(auth);
+    return c.json<HealthDto>({
       ok: true,
       catalog: c.var.catalog.source,
-      signIn: signInProviders(c.var.auth()),
-    }),
-  );
-  // Better Auth's own routes: guest sign-in, the provider redirects, sessions and sign-out.
+      signIn: signInProviders(auth),
+      email,
+      turnstileSiteKey: email ? c.var.turnstileSiteKey : null,
+    });
+  });
+  // Better Auth's own routes: guest and email sign-in, the provider redirects, sessions and
+  // sign-out.
   app.on(["GET", "POST"], "/api/auth/*", (c) => c.var.auth().handler(c.req.raw));
   app.route("/api/catalog", catalogRoutes);
   app.route("/api/me", meRoutes);
