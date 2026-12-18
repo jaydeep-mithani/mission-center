@@ -15,6 +15,13 @@ import { GAME_FORMATS, MISSION_STATUSES, type GameFormat, type MissionStatus } f
 import { PLATFORM_FAMILIES } from "./platforms";
 import type { XpAward, XpEventKind } from "./xp";
 
+// Zod can compile faster object parsers at runtime, and tests whether that's allowed when the first
+// object schema is built. Neither place these schemas run allows it: Cloudflare Workers forbid it,
+// and the web app's Content-Security-Policy blocks it, so in the browser the failed test logged a
+// security error on every page load. Switching it off before the first schema skips the test.
+// Parsing gives the same results either way.
+z.config({ jitless: true });
+
 export const CATALOG_SOURCES = ["igdb", "sample"] as const;
 export type CatalogSource = (typeof CATALOG_SOURCES)[number];
 
