@@ -1,12 +1,11 @@
 import { zValidator } from "@hono/zod-validator";
-import {
-  debriefSchema,
-  newMissionSchema,
-  type DeletedMissionDto,
-  type MissionListDto,
-  type MissionResultDto,
-  type ProfileDto,
+import type {
+  DeletedMissionDto,
+  MissionListDto,
+  MissionResultDto,
+  ProfileDto,
 } from "@mission-complete/core";
+import { debriefSchema, newMissionSchema } from "@mission-complete/core/schemas";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { readSession } from "../auth";

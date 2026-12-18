@@ -1,8 +1,8 @@
 /**
- * The API contract shared by the API and its clients: request schemas (validated on the server,
- * reused for typing on the client) and response shapes.
+ * The API contract shared by the API and its clients: the shapes of responses, and the types of what
+ * clients send. The schemas that check requests are in schemas.ts, which only the API imports, so
+ * clients don't load Zod.
  */
-import { z } from "zod";
 import type {
   AchievementCategory,
   AchievementTier,
@@ -11,19 +11,18 @@ import type {
 } from "./achievements";
 import type { GameMode, ReleasePrecision } from "./games";
 import type { LevelInfo } from "./levels";
-import { GAME_FORMATS, MISSION_STATUSES, type GameFormat, type MissionStatus } from "./missions";
-import { PLATFORM_FAMILIES } from "./platforms";
+import type { GameFormat, MissionStatus } from "./missions";
+import type { PlatformFamily } from "./platforms";
 import type { XpAward, XpEventKind } from "./xp";
 
 export const CATALOG_SOURCES = ["igdb", "sample"] as const;
 export type CatalogSource = (typeof CATALOG_SOURCES)[number];
 
-export const catalogPlatformSchema = z.object({
-  id: z.number().int(),
-  name: z.string(),
-  family: z.enum(PLATFORM_FAMILIES),
-});
-export type CatalogPlatform = z.infer<typeof catalogPlatformSchema>;
+export interface CatalogPlatform {
+  id: number;
+  name: string;
+  family: PlatformFamily;
+}
 
 export interface CatalogGame {
   /** Source and the source's own id, such as "igdb:1942". */
@@ -56,43 +55,8 @@ export interface CatalogGame {
   shutDown: boolean;
 }
 
-export const catalogGameIdSchema = z
-  .string()
-  .regex(/^(?:igdb|sample):\d+$/, "That isn't a game from the catalog.");
-
-export const catalogSearchSchema = z.object({
-  q: z.string().trim().min(2, "Type at least 2 characters.").max(80),
-});
-
-export const newMissionSchema = z.object({
-  gameId: catalogGameIdSchema,
-  platformId: z.number().int(),
-  status: z.enum(MISSION_STATUSES).default("backlog"),
-  progress: z.number().int().min(0).max(100).default(0),
-  format: z.enum(GAME_FORMATS).nullable().default(null),
-  favourite: z.boolean().default(false),
-  /** Left out, it follows the catalog's guess. */
-  endless: z.boolean().optional(),
-});
-export type NewMissionInput = z.input<typeof newMissionSchema>;
-export type NewMission = z.output<typeof newMissionSchema>;
-
-export const debriefSchema = z
-  .object({
-    status: z.enum(MISSION_STATUSES).optional(),
-    progress: z.number().int().min(0).max(100).optional(),
-    hoursPlayed: z.number().min(0).max(100_000).nullable().optional(),
-    rating: z.number().int().min(1).max(5).nullable().optional(),
-    favourite: z.boolean().optional(),
-    format: z.enum(GAME_FORMATS).nullable().optional(),
-    endless: z.boolean().optional(),
-    note: z.string().trim().max(500).optional(),
-  })
-  .refine((debrief) => Object.values(debrief).some((value) => value !== undefined), {
-    message: "There's nothing to report.",
-  });
-export type DebriefInput = z.input<typeof debriefSchema>;
-export type Debrief = z.output<typeof debriefSchema>;
+/** What clients send to add a mission or debrief one. Their schemas are in schemas.ts. */
+export type { Debrief, DebriefInput, NewMission, NewMissionInput } from "./schemas";
 
 export interface MissionDto {
   id: string;
@@ -228,19 +192,6 @@ export interface DiscoverDto {
 /** How many games a page of a list holds, and how many pages a list can have. */
 export const SHELF_PAGE_SIZE = 24;
 export const SHELF_MAX_PAGES = 10;
-
-export const shelfParamsSchema = z.object({
-  shelf: z.enum(["popular", "new", "upcoming", "classics"] satisfies DiscoverShelfId[]),
-});
-
-export const shelfPageSchema = z.object({
-  page: z.coerce
-    .number()
-    .int()
-    .min(0)
-    .max(SHELF_MAX_PAGES - 1)
-    .default(0),
-});
 
 /** One page of a list from Acquire, for the list's own page. */
 export interface ShelfPageDto {
