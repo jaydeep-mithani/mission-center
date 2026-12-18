@@ -43,12 +43,18 @@ Some games never end: online shooters like Valorant, battle royales like Fortnit
 - Hours are what count. Each milestone of hours pays a [service ribbon](#xp), once.
 - The catalog guesses which games are endless from IGDB's game modes, genres and keywords, in this order:
   1. MMOs, battle royales and MOBAs are endless.
-  2. A game without multiplayer isn't.
-  3. A game with a co-op campaign, or tagged as having a story ("campaign", "story mode", "story rich" and the like), isn't, even if it's also tagged as competitive.
-  4. A game tagged as competitive ("esports", "ranked match", "matchmaking", "battle pass", "live service" and the like) is, even with a single-player mode. Rocket League's single player is bot matches, not a story.
+  2. A game with a single-player mode isn't, because that mode is almost always a campaign. That holds even when the multiplayer is tagged as competitive: Assassin's Creed IV Black Flag is tagged "matchmaking" and Call of Duty 4 "e-sports". A game without multiplayer isn't either.
+  3. A multiplayer-only game with a co-op campaign, or tagged as having a story ("campaign", "story mode", "story rich" and the like), isn't, even if it's also tagged as competitive.
+  4. A multiplayer-only game tagged as competitive ("esports", "ranked match", "matchmaking", "battle pass", "live service" and the like) is.
   5. Otherwise, a multiplayer-only game is endless, unless it has split-screen co-op, like It Takes Two.
-- IGDB gets some games wrong. It lists Counter-Strike 2's bot matches as single player and gives it a co-op campaign. A short list of corrections in the IGDB client covers those.
+- IGDB gets some games wrong, and step 2 misses competitive games whose single player is bot matches. A short list of corrections in the IGDB client covers the well-known ones both ways: Counter-Strike 2, which IGDB lists with single player and a co-op campaign, and Rocket League are endless, and Forza Horizon 4, whose battle royale was a side mode, isn't.
 - Players can switch it either way on any game they own. The switch sits beside the status choices, small, because the guess is usually right. A mission that was never switched follows the catalog, so a corrected guess reaches it.
+
+### Games that have shut down
+
+A skull on a game's cover means nobody can play it any more: it plays only online, and its servers have shut down, like Concord's. It can still be added and debriefed as usual, so players keep a record of the time they put in. A game that shuts down after it's added gets the skull too, because the hangar refreshes its copy of each game once a week.
+
+IGDB marks a game Offline when its online services end. Sometimes it marks each platform's release Offline instead, as it does for Highguard. A game with a single-player mode doesn't get the skull, because IGDB also marks a game Offline when only its multiplayer has gone, like Uncharted 2's. MMOs and battle royales are the exception: they get it, single-player mode or not. A game that's only delisted doesn't get it either: Forza Horizon 4 can't be bought any more, but it still plays.
 
 ### Games that aren't out yet
 

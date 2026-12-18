@@ -106,6 +106,16 @@ export const IconUser = (props: IconProps) => (
   </Icon>
 );
 
+/** A skull, for games whose servers have shut down. */
+export const IconSkull = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M8 20.5v-3.2a7.5 7.5 0 1 1 8 0v3.2z" />
+    <circle cx="9.3" cy="11.3" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="14.7" cy="11.3" r="1.5" fill="currentColor" stroke="none" />
+    <path d="M10.75 20.5v-2M13.25 20.5v-2" />
+  </Icon>
+);
+
 // The sign-in providers' marks, unaltered, as their brand guidelines ask. Google's is from its
 // sign-in button kit; Discord's and Twitch's are from Simple Icons (CC0).
 

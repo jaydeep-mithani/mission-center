@@ -24,6 +24,7 @@ function mission(
       genres: [],
       releaseDate: "2020-12-31",
       releasePrecision: "year",
+      shutDown: false,
     },
     platform: { id: 6, name: "PC (Microsoft Windows)", family: "pc" },
     format: null,

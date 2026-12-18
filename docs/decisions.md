@@ -117,7 +117,7 @@ Short records of the choices that shape the code, and why they were made. New de
 
 **Decision.**
 
-- The catalog guesses from game modes, genres and IGDB keywords, and saves the guess with its copy of the game. Keywords tell a competitive game with bot matches, like Rocket League, from one with a story. A short list of corrections covers games whose IGDB data is wrong, like Counter-Strike 2, which IGDB lists with single player and a co-op campaign.
+- The catalog guesses from game modes, genres and IGDB keywords, and saves the guess with its copy of the game. A single-player mode counts as a campaign, so keywords only decide multiplayer-only games. Keywords first decided games with a single-player mode too, but on those they mostly describe the multiplayer: "matchmaking" made Assassin's Creed IV Black Flag endless, and "e-sports" did the same for Call of Duty 4. A short list of corrections covers well-known games the guess gets wrong, both ways: Counter-Strike 2, which IGDB lists with single player and a co-op campaign, and Rocket League, whose single player is bot matches.
 - A mission stores the player's own choice only when they make one. Otherwise its `endless` column is null, and it follows the game.
 - Endless missions pay service ribbons for hours, counted from the most hours ever logged.
 
@@ -186,3 +186,28 @@ Smart Placement, which picks a location by itself, wasn't used. It only moves a 
 - Migrations run before the new code goes live, so each one has to work with the code that's live at the time. Removing or renaming a column takes two releases.
 - GitHub holds a Cloudflare deploy token and the database's connection string. The Worker's own secrets stay in Cloudflare.
 - Runs on `main` wait for each other instead of cancelling, so a deploy is never cut off halfway.
+
+## 16. A skull marks games nobody can play any more
+
+**Context.** Online games shut down, like Concord and Highguard, but players who played them still want them in their history. IGDB marks a game Offline when its online services end, yet it does that when only the multiplayer of a campaign game ends too, like Uncharted 2's. Sometimes it leaves the game's own status at Delisted and dates an Offline release on each platform instead. Delisted alone means a game can't be bought any more, not that it can't be played: Forza Horizon 4 is delisted and still runs.
+
+**Decision.** A game is shut down when it plays only online and IGDB says its servers are gone. Online-only means no single-player mode, or an MMO or a battle royale. IGDB says the servers are gone with the game's Offline status, or with an Offline release dated in the past on every one of its platforms. The flag is saved with the game, and cards show a skull for it.
+
+**Consequences.**
+
+- A campaign game whose multiplayer shut down isn't marked, and neither is a delisted game that still runs.
+- Shutdowns IGDB doesn't record are missed. Spellbreak, for one, is only marked delisted, with no Offline releases.
+- A game that shuts down after a player adds it gets the skull when its saved copy next refreshes, which the hangar sees to once a week (decision 17).
+
+## 17. Saved games refresh after the hangar loads
+
+**Context.** A game's saved copy was only refreshed when someone added the game again, or started it while it was upcoming. So a game added long ago never changed: if its servers shut down, or the endless guess was corrected, the player's hangar never showed it.
+
+**Decision.** When a hangar loads, the API answers from the saved copies, then refreshes the ones over a week old (a day for upcoming games), up to 50 at a time, in one catalog lookup. The refresh carries on after the response. On Cloudflare it's handed to `waitUntil`, and the request's database pool closes once it's done.
+
+**Consequences.**
+
+- The hangar never waits for IGDB. Changes show the next time the list loads.
+- A refresh costs two IGDB requests, however many games it covers.
+- Migration 0003 marks every saved copy as old, so each hangar picks up the new endless guess and the skull on its first load after the release.
+- A game IGDB no longer has keeps its saved copy, and is checked again a week later.

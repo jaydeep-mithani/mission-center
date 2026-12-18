@@ -155,6 +155,8 @@ export const games = pgTable("games", {
   modes: jsonb().$type<GameMode[]>().notNull().default([]),
   /** The catalog's guess that the game never ends. New missions start from it. */
   endless: boolean().notNull().default(false),
+  /** The game plays only online and its servers have shut down, so it can't be played any more. */
+  shutDown: boolean().notNull().default(false),
   syncedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 

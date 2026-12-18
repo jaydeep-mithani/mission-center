@@ -22,6 +22,11 @@ export interface AppVariables {
   timeZone: string;
   /** The moment the request is handled. Comes from the app's clock so tests can control it. */
   now: Date;
+  /**
+   * Keeps work going after the response is sent, like refreshing saved games, without holding the
+   * response up. Its failures are logged, since the caller already has its answer.
+   */
+  background: (task: Promise<unknown>) => void;
 }
 
 export type AppEnv = {

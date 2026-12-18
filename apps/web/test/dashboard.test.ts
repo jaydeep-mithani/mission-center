@@ -34,6 +34,7 @@ function mission(name: string, overrides: Overrides = {}): MissionDto {
       genres: [],
       releaseDate: "2020-12-31",
       releasePrecision: "year",
+      shutDown: false,
       ...game,
     },
     platform: platform ?? { id: 6, name: "PC (Microsoft Windows)", family: "pc" },

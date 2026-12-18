@@ -70,30 +70,56 @@ const UPCOMING_GAME: CatalogGame = {
   releasePrecision: "year",
   modes: ["multiplayer", "coop"],
   endless: false,
+  shutDown: false,
 };
 
-/** Upcoming games, by id. The second one's date moves in a test. */
-const UPCOMING_GAMES = new Map<string, CatalogGame>([
-  [UPCOMING_GAME.id, UPCOMING_GAME],
-  [
-    "sample:901",
-    {
-      ...UPCOMING_GAME,
-      id: "sample:901",
-      name: "Shadow Drop",
-      slug: "shadow-drop",
-      releaseYear: 2027,
-      releaseDate: "2027-03-31",
-      releasePrecision: "month",
-    },
-  ],
-]);
+/** An online shooter whose servers have shut down. */
+const SHUT_DOWN_GAME: CatalogGame = {
+  ...UPCOMING_GAME,
+  id: "sample:902",
+  name: "Sunset Arena",
+  slug: "sunset-arena",
+  releaseYear: 2024,
+  genres: ["Shooter"],
+  releaseDate: "2024-08-23",
+  releasePrecision: "day",
+  modes: ["multiplayer"],
+  endless: true,
+  shutDown: true,
+};
 
-type Release = Pick<CatalogGame, "releaseDate" | "releasePrecision">;
+/** Games beyond the sample, by id. */
+const EXTRA_GAMES = new Map<string, CatalogGame>(
+  (
+    [
+      UPCOMING_GAME,
+      // Its date moves in a test.
+      {
+        ...UPCOMING_GAME,
+        id: "sample:901",
+        name: "Shadow Drop",
+        slug: "shadow-drop",
+        releaseYear: 2027,
+        releaseDate: "2027-03-31",
+        releasePrecision: "month",
+      },
+      SHUT_DOWN_GAME,
+      // Still online. Its servers shut down in a test.
+      {
+        ...SHUT_DOWN_GAME,
+        id: "sample:903",
+        name: "Night Shift",
+        slug: "night-shift",
+        shutDown: false,
+      },
+    ] satisfies CatalogGame[]
+  ).map((game) => [game.id, game]),
+);
 
 /**
  * The sample catalog, plus play times for Elden Ring (sample:2), so the long-haul bonus and the
- * finish threshold can be tested, and games that aren't out yet (sample:900 and sample:901).
+ * finish threshold can be tested, games that aren't out yet (sample:900 and sample:901), and
+ * online games, one whose servers have shut down (sample:902) and one still running (sample:903).
  * Elden Ring's main story is a quarter of a 100% run.
  */
 export class TestCatalog implements CatalogProvider {
@@ -103,11 +129,13 @@ export class TestCatalog implements CatalogProvider {
     ["sample:2", { timeToBeatHours: 55, mainStoryHours: 44, completionistHours: 176 }],
   ]);
 
-  readonly #releases = new Map<string, Release>();
+  readonly #changes = new Map<string, Partial<CatalogGame>>();
+  /** The ids of each batch of games looked up to refresh saved copies. */
+  readonly refreshes: string[][] = [];
 
-  /** Moves a game's release date, as happens while a game is upcoming. */
-  setRelease(id: string, release: Release): void {
-    this.#releases.set(id, release);
+  /** Changes a game in the catalog, as when a release date moves or servers shut down. */
+  change(id: string, changes: Partial<CatalogGame>): void {
+    this.#changes.set(id, { ...this.#changes.get(id), ...changes });
   }
 
   search(query: string): Promise<CatalogGame[]> {
@@ -115,8 +143,14 @@ export class TestCatalog implements CatalogProvider {
   }
 
   async getGame(id: string): Promise<CatalogGame | null> {
-    const game = UPCOMING_GAMES.get(id) ?? (await this.#sample.getGame(id));
-    return game && { ...game, ...this.#playTimes.get(id), ...this.#releases.get(id) };
+    const game = EXTRA_GAMES.get(id) ?? (await this.#sample.getGame(id));
+    return game && { ...game, ...this.#playTimes.get(id), ...this.#changes.get(id) };
+  }
+
+  async getGames(ids: readonly string[]): Promise<CatalogGame[]> {
+    this.refreshes.push([...ids]);
+    const found = await Promise.all(ids.map((id) => this.getGame(id)));
+    return found.filter((game) => game !== null);
   }
 
   discover(): Promise<Omit<DiscoverDto, "source">> {
@@ -175,10 +209,16 @@ export async function createTestApi({ providers = {}, adoptPlayerId }: TestApiOp
   const app = createApp({
     clock: () => now,
     provide: async (c, next) => {
+      const background: Promise<unknown>[] = [];
       c.set("db", db);
       c.set("catalog", catalog);
       c.set("auth", () => auth);
+      c.set("background", (task) => {
+        background.push(task);
+      });
       await next();
+      // Calls return once their background work is done, so tests can check what it did.
+      await Promise.all(background);
     },
   });
 

@@ -102,6 +102,7 @@ const SAMPLE_GAMES: readonly CatalogGame[] = GAMES.map(
     releasePrecision: "year",
     modes: [],
     endless: ENDLESS.has(name),
+    shutDown: false,
   }),
 );
 
@@ -167,6 +168,10 @@ export class SampleCatalog implements CatalogProvider {
 
   getGame(id: string): Promise<CatalogGame | null> {
     return Promise.resolve(SAMPLE_GAMES.find((game) => game.id === id) ?? null);
+  }
+
+  getGames(ids: readonly string[]): Promise<CatalogGame[]> {
+    return Promise.resolve(SAMPLE_GAMES.filter((game) => ids.includes(game.id)));
   }
 
   discover(): Promise<Omit<DiscoverDto, "source">> {

@@ -8,7 +8,7 @@ import {
 } from "@mission-complete/core";
 import { formatHours } from "../lib/format";
 import { useToggleFavourite } from "../lib/queries";
-import { CardBadge, PlatformChip, ProgressBar, StatusPill } from "./badges";
+import { CardBadge, PlatformChip, ProgressBar, ShutDownBadge, StatusPill } from "./badges";
 import { GameCover } from "./GameCover";
 import { finishFor, HoloCard } from "./HoloCard";
 import { IconClock, IconStar } from "./icons";
@@ -100,6 +100,11 @@ export function MissionCard({
         {due && (
           <span className="pointer-events-none absolute bottom-2 left-2 z-[3]">
             <CardBadge tone="text-medal">{due === "TBA" ? "Date TBA" : `Due ${due}`}</CardBadge>
+          </span>
+        )}
+        {mission.game.shutDown && (
+          <span className="pointer-events-none absolute right-2 bottom-2 z-[3]">
+            <ShutDownBadge />
           </span>
         )}
         {isOwned(mission.status) && (

@@ -25,7 +25,7 @@ import { useDebrief, useGameIntel, useRemoveMission } from "../lib/queries";
 import { PlatformChip, StatusPill } from "./badges";
 import { EndlessToggle, FavouriteField, FormatField, ProgressField, RatingField } from "./fields";
 import { GameIntel } from "./GameIntel";
-import { GameSheetHeader, ReleaseNotice } from "./GameSheetHeader";
+import { GameSheetHeader, ReleaseNotice, ShutDownNotice } from "./GameSheetHeader";
 import { Sheet } from "./Sheet";
 import { Button, Choice, ErrorNotice } from "./ui";
 import { XpPreview } from "./XpPreview";
@@ -192,6 +192,7 @@ export function DebriefSheet({ target, onClose }: { target: DebriefTarget; onClo
 
         <div className="space-y-6 p-5">
           {!released && <ReleaseNotice due={formatRelease(mission.game)} />}
+          {mission.game.shutDown && <ShutDownNotice />}
 
           <Choice
             label={mission.status === "wishlist" ? "Did you get it?" : "Status"}
