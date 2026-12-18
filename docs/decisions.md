@@ -78,9 +78,9 @@ Short records of the choices that shape the code, and why they were made. New de
 
 **Context.** Hono can infer client types from the server's routes. That ties every client to the API's source and its dependencies.
 
-**Decision.** Define request schemas and response types in `packages/core`. The web app calls the API with a small `fetch` wrapper typed with those contracts.
+**Decision.** Define request schemas and response types in `packages/core`. The web app calls the API with a small `fetch` wrapper typed with those contracts. The schemas are a separate entry, `@mission-complete/core/schemas`, that only the API imports. Clients get the request and response types from the main entry.
 
-**Consequences.** The Android app and any future client use the same contracts without importing server code. Routes and contracts are kept in step by the type checker on the API side, and by the API tests.
+**Consequences.** The Android app and any future client use the same contracts without importing server code. Routes and contracts are kept in step by the type checker on the API side, and by the API tests. Clients don't download Zod, which was about a third of the web app's main script (81 KB of 246 KB before compression).
 
 ## 8. Days are the player's days
 

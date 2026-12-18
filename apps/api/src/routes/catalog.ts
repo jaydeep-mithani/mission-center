@@ -1,15 +1,17 @@
 import { zValidator } from "@hono/zod-validator";
+import type {
+  CatalogGame,
+  CatalogSearchDto,
+  DiscoverDto,
+  GameIntelDto,
+  ShelfPageDto,
+} from "@mission-complete/core";
 import {
   catalogGameIdSchema,
   catalogSearchSchema,
   shelfPageSchema,
   shelfParamsSchema,
-  type CatalogGame,
-  type CatalogSearchDto,
-  type DiscoverDto,
-  type GameIntelDto,
-  type ShelfPageDto,
-} from "@mission-complete/core";
+} from "@mission-complete/core/schemas";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../context";
