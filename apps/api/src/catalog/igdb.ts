@@ -56,12 +56,16 @@ const GAME_FIELDS = [
   "release_dates.date_format",
   "release_dates.status",
   "release_dates.platform",
+  "release_dates.release_region",
   "game_status",
   "cover.image_id",
   "platforms.name",
   "genres.name",
   "game_modes",
   "multiplayer_modes.campaigncoop",
+  "multiplayer_modes.offlinecoop",
+  "multiplayer_modes.splitscreen",
+  "multiplayer_modes.lancoop",
   "keywords",
   "game_type",
 ].join(", ");
@@ -85,6 +89,12 @@ const NEVER_RELEASED = new Set([6, 7]);
 const OFFLINE = 5;
 /** The release status (/v4/release_date_statuses) that dates a platform's servers shutting down. */
 const RELEASE_OFFLINE = 4;
+/** The release status of a platform the game was cancelled on. */
+const RELEASE_CANCELLED = 5;
+/** The release region (/v4/release_date_regions) of a release everywhere at once. */
+const WORLDWIDE = 8;
+/** IGDB's platform (/v4/platforms) for games played in a web browser. */
+const WEB_BROWSER = 82;
 
 /** IGDB's game modes (/v4/game_modes). */
 const GAME_MODES: Readonly<Record<number, GameMode>> = {
@@ -145,6 +155,17 @@ const STORY_KEYWORDS = new Set([
   4855, // branching storyline
   5541, // non-linear storytelling
 ]);
+/** Keywords that mark a game run from its servers, even when played alone. */
+const SERVICE_KEYWORDS = new Set([
+  2385, // free-to-play
+  27582, // always online
+  57382, // live service
+  5667, // discontinued mmo
+]);
+/** The keyword IGDB adds when only a game's multiplayer has shut down. */
+const DEAD_MULTIPLAYER = 9927;
+/** From this year, online games may call solo play on their servers a single-player mode. */
+const SOLO_ONLINE_SINCE = 2013;
 /**
  * Endless games whose IGDB data says otherwise. Most have a single-player mode on IGDB that is
  * really matches against bots, like Condition Zero's bot tour. The Xbox Counter-Strike has no
@@ -172,19 +193,44 @@ const KNOWN_FINITE = new Set([
   578, // Warhammer 40,000: Space Marine
   367, // Heroes of Might and Magic IV
 ]);
+/** Shut-down games IGDB doesn't mark offline, or lists with a campaign that needed the servers too. */
+const KNOWN_SHUT_DOWN = new Set([
+  7687, // Battleborn, whose story missions needed the servers
+  112870, // Spellbreak
+  103367, // The Culling 2
+  19853, // Duelyst
+]);
+/** Games IGDB marks offline that still play. */
+const KNOWN_PLAYABLE = new Set([
+  14389, // Friday the 13th: The Game, whose matches moved to players' own machines
+  325, // Hellgate: London, whose single-player mode never needed the servers
+]);
+
+interface IgdbRelease {
+  date?: number;
+  date_format?: number;
+  status?: number;
+  platform?: number;
+  release_region?: number;
+}
 
 interface IgdbGame {
   id: number;
   name: string;
   slug?: string;
   first_release_date?: number;
-  release_dates?: { date?: number; date_format?: number; status?: number; platform?: number }[];
+  release_dates?: IgdbRelease[];
   game_status?: number;
   cover?: { image_id?: string };
   platforms?: { id: number; name: string }[];
   genres?: { name: string }[];
   game_modes?: number[];
-  multiplayer_modes?: { campaigncoop?: boolean }[];
+  multiplayer_modes?: {
+    campaigncoop?: boolean;
+    offlinecoop?: boolean;
+    splitscreen?: boolean;
+    lancoop?: boolean;
+  }[];
   keywords?: number[];
   game_type?: number;
   /** How many critics and players have rated it. */
@@ -684,28 +730,95 @@ export function isEndless(game: {
 }
 
 /**
- * Whether a game can't be played any more: it plays only online, and its servers have shut down.
- * IGDB says so with the game's status, or with an Offline release on every platform, which it
- * sometimes does while the status says delisted, as for Highguard. IGDB also marks a game offline
- * when only its multiplayer has shut down, like Uncharted 2's, so a game with a single-player mode
- * still counts as playable, unless it's an MMO or a battle royale.
+ * Whether a game can't be played any more: IGDB says its servers have shut down, and it needs them
+ * to play. A short list of corrections covers well-known games IGDB gets wrong, both ways.
  */
 function isShutDown(game: IgdbGame, modes: readonly GameMode[], now: number): boolean {
-  const onlineOnly =
-    modes.length > 0 &&
-    (!modes.includes("single") || modes.includes("mmo") || modes.includes("battle-royale"));
-  if (!onlineOnly) return false;
+  if (KNOWN_PLAYABLE.has(game.id)) return false;
+  if (KNOWN_SHUT_DOWN.has(game.id)) return true;
+  return serversGone(game, now) && needsServers(game, modes);
+}
+
+/**
+ * Whether IGDB says a game's servers are gone. It says so with the game's Offline status, or with
+ * Offline releases dated in the past wherever the game came out, which it sometimes does while the
+ * status says delisted, as for Highguard. Wherever it came out means:
+ *
+ * - every platform IGDB lists, except ones it was cancelled on, like The Day Before's consoles;
+ * - every region it came out in on each of them, since a game that closed in one region can still
+ *   run in another. A shutdown everywhere covers them all.
+ *
+ * A release dated after a region's shutdown means the game came back there.
+ */
+function serversGone(game: IgdbGame, now: number): boolean {
   if (game.game_status === OFFLINE) return true;
-  // A shutdown that's only announced doesn't count until its day.
-  const offline = new Set(
-    (game.release_dates ?? []).flatMap((release) =>
-      release.status === RELEASE_OFFLINE && release.date !== undefined && release.date * 1000 <= now
-        ? [release.platform]
-        : [],
-    ),
+  const releases = game.release_dates ?? [];
+  // A shutdown that's only announced doesn't count until its day, nor a launch that's to come.
+  const past = releases.filter(
+    (release): release is IgdbRelease & { date: number } =>
+      release.date !== undefined && release.date * 1000 <= now,
   );
+  const shutdowns = past.filter((release) => release.status === RELEASE_OFFLINE);
+  const launches = past.filter(
+    (release) => release.status !== RELEASE_OFFLINE && release.status !== RELEASE_CANCELLED,
+  );
+  const platforms = (game.platforms ?? []).filter((platform) => {
+    const own = releases.filter((release) => release.platform === platform.id);
+    return own.length === 0 || own.some((release) => release.status !== RELEASE_CANCELLED);
+  });
+  return (
+    platforms.length > 0 &&
+    platforms.every((platform) =>
+      shutdowns.some((shutdown) => shutdown.platform === platform.id),
+    ) &&
+    launches.every((launch) =>
+      shutdowns.some(
+        (shutdown) =>
+          shutdown.platform === launch.platform &&
+          (shutdown.release_region === WORLDWIDE ||
+            shutdown.release_region === launch.release_region) &&
+          shutdown.date >= launch.date,
+      ),
+    )
+  );
+}
+
+/**
+ * Whether a game needs its servers to play at all:
+ *
+ * 1. A game without a single-player mode does, and so does an MMO or a battle royale.
+ * 2. IGDB also marks a game offline when only its multiplayer has shut down, like Uncharted 2's,
+ *    so a single-player mode needs a closer look. It plays on when IGDB says the multiplayer is
+ *    what died.
+ * 3. A free-to-play, always-online or live-service game runs on its servers even played alone,
+ *    and so does an MMO IGDB calls discontinued, or a game only on phones or the web.
+ * 4. A game without online play is a single-player game: offline means only that it was delisted.
+ * 5. Local multiplayer or a story means a campaign that plays without the servers.
+ * 6. Before 2013, games with online play and a single-player mode almost all had a campaign. Since
+ *    then, many online games call solo play on their servers a single-player mode, as Babylon's
+ *    Fall did.
+ */
+function needsServers(game: IgdbGame, modes: readonly GameMode[]): boolean {
+  if (modes.length === 0) return false;
+  if (!modes.includes("single") || modes.includes("mmo") || modes.includes("battle-royale")) {
+    return true;
+  }
+  const keywords = game.keywords ?? [];
+  if (keywords.includes(DEAD_MULTIPLAYER)) return false;
+  if (keywords.some((keyword) => SERVICE_KEYWORDS.has(keyword))) return true;
   const platforms = game.platforms ?? [];
-  return platforms.length > 0 && platforms.every((platform) => offline.has(platform.id));
+  const phoneOrWeb = (platform: { id: number; name: string }) =>
+    platform.id === WEB_BROWSER || platformFamily(platform.name) === "mobile";
+  if (platforms.length > 0 && platforms.every(phoneOrWeb)) return true;
+  if (!modes.includes("multiplayer") && !modes.includes("coop")) return false;
+  const localPlay =
+    modes.includes("split-screen") ||
+    (game.multiplayer_modes ?? []).some(
+      (mode) => mode.offlinecoop || mode.splitscreen || mode.lancoop,
+    );
+  if (localPlay || keywords.some((keyword) => STORY_KEYWORDS.has(keyword))) return false;
+  const released = game.first_release_date;
+  return released !== undefined && new Date(released * 1000).getUTCFullYear() >= SOLO_ONLINE_SINCE;
 }
 
 /** Search results don't include play times: those come with the game's own lookup. */

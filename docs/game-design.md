@@ -52,9 +52,18 @@ Some games never end: online shooters like Valorant, battle royales like Fortnit
 
 ### Games that have shut down
 
-A skull on a game's cover means nobody can play it any more: it plays only online, and its servers have shut down, like Concord's. It can still be added and debriefed as usual, so players keep a record of the time they put in. A game that shuts down after it's added gets the skull too, because the hangar refreshes its copy of each game once a week.
+A skull on a game's cover means nobody can play it any more: it needs its servers, and they've shut down, like Concord's. It can still be added and debriefed as usual, so players keep a record of the time they put in. A game that shuts down after it's added gets the skull too, because the hangar refreshes its copy of each game once a week.
 
-IGDB marks a game Offline when its online services end. Sometimes it marks each platform's release Offline instead, as it does for Highguard. A game with a single-player mode doesn't get the skull, because IGDB also marks a game Offline when only its multiplayer has gone, like Uncharted 2's. MMOs and battle royales are the exception: they get it, single-player mode or not. A game that's only delisted doesn't get it either: Forza Horizon 4 can't be bought any more, but it still plays.
+IGDB marks a game Offline when its online services end. Sometimes it dates an Offline release on each platform instead, as it does for Highguard, and then the skull waits until the game has closed wherever it came out. Platforms it was cancelled on don't count, so The Day Before, which only came out on PC, gets one. Regions do: BanG Dream! Girls Band Party! closed in Korea but still runs in Japan, so it doesn't.
+
+IGDB also marks a game Offline when only its multiplayer has gone, like Uncharted 2's, so a single-player mode gets a closer look:
+
+- MMOs and battle royales get the skull whatever their modes. So do free-to-play and always-online games, and games only on phones or the web: they run on their servers even when played alone.
+- A game with local multiplayer or a story keeps playing, and doesn't get it. Nor does one from before 2013, when almost every game with online play and a single-player mode had a campaign.
+- A newer game with online play and nothing else to go on gets it, because many online games call solo play on their servers a single-player mode, like Babylon's Fall.
+- A short list of corrections covers well-known games IGDB gets wrong, both ways. Battleborn's story missions needed its servers, and Friday the 13th: The Game still plays, peer to peer.
+
+A game that's only delisted doesn't get the skull: Forza Horizon 4 can't be bought any more, but it still plays.
 
 ### Games that aren't out yet
 

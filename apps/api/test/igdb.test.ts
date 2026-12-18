@@ -413,61 +413,196 @@ describe("IgdbCatalog", () => {
     expect(igdb.calls.find((call) => call.url === GAMES_URL)?.body).toContain("keywords");
   });
 
-  it("marks online-only games whose servers have shut down", async () => {
-    const day = 86_400;
-    const now = Date.UTC(2026, 11, 18) / 1000;
+  describe("marks games whose servers have shut down", () => {
+    const DAY = 86_400;
+    const NOW = Date.UTC(2026, 11, 18) / 1000;
+    const year = (value: number) => Date.UTC(value, 0, 1) / 1000;
     const pc = { id: 6, name: "PC (Microsoft Windows)" };
     const ps5 = { id: 167, name: "PlayStation 5" };
-    const offline = (platform: { id: number }, date: number) => ({
-      status: 4,
+    const xbox = { id: 169, name: "Xbox Series X|S" };
+    const android = { id: 34, name: "Android" };
+    const ios = { id: 39, name: "iOS" };
+    // IGDB's release statuses and regions.
+    const [EARLY_ACCESS, OFFLINE, CANCELLED, FULL_RELEASE] = [3, 4, 5, 6];
+    const [JAPAN, WORLDWIDE, KOREA] = [5, 8, 9];
+    const release = (
+      platform: { id: number },
+      date: number,
+      status: number,
+      region = WORLDWIDE,
+    ) => ({
       platform: platform.id,
       date,
+      status,
+      release_region: region,
     });
-    const results = [
-      game(1, "Concord", { game_modes: [2], game_status: 5 }),
-      // Delisted, but IGDB dates the shutdown on every platform.
-      game(2, "Highguard", {
-        game_modes: [2],
-        game_status: 8,
-        platforms: [pc, ps5],
-        release_dates: [offline(pc, now - 30 * day), offline(ps5, now - 30 * day)],
-      }),
-      // Offline because its multiplayer shut down: the campaign still plays.
-      game(3, "Uncharted 2", { game_modes: [1, 2, 3], game_status: 5 }),
-      // An MMO plays only online, single-player mode or not.
-      game(4, "The Crew", { game_modes: [1, 2, 3, 5], game_status: 5 }),
-      // Shut down on one platform, but still up on the other.
-      game(5, "Fortnite", {
-        game_modes: [1, 2, 6],
-        platforms: [pc, ps5],
-        release_dates: [offline(ps5, now - 30 * day)],
-      }),
-      // A shutdown that's only announced.
-      game(6, "Mario Kart Tour", {
-        game_modes: [2],
-        release_dates: [offline(pc, now + 30 * day)],
-      }),
-      // No modes to go on.
-      game(7, "Mystery", { game_status: 5 }),
-    ];
-    const igdb = fakeIgdb(
-      (url, call) => (url === TOKEN_URL ? token() : isSlugQuery(call) ? json([]) : json(results)),
-      { now: () => now * 1000 },
-    );
+    const offline = (platform: { id: number }, date: number, region = WORLDWIDE) =>
+      release(platform, date, OFFLINE, region);
 
-    const found = await igdb.catalog.search("servers");
-    expect(Object.fromEntries(found.map(({ name, shutDown }) => [name, shutDown]))).toEqual({
-      Concord: true,
-      Highguard: true,
-      "Uncharted 2": false,
-      "The Crew": true,
-      Fortnite: false,
-      "Mario Kart Tour": false,
-      Mystery: false,
+    /** Searches a fake IGDB that finds these games, and says which came back shut down. */
+    async function shutDownByName(results: readonly object[]) {
+      const igdb = fakeIgdb(
+        (url, call) => (url === TOKEN_URL ? token() : isSlugQuery(call) ? json([]) : json(results)),
+        { now: () => NOW * 1000 },
+      );
+      const found = await igdb.catalog.search("servers");
+      return {
+        shutDown: Object.fromEntries(found.map(({ name, shutDown }) => [name, shutDown])),
+        query: igdb.calls.find((call) => call.url === GAMES_URL)?.body,
+      };
+    }
+
+    it("when they play only online", async () => {
+      const { shutDown, query } = await shutDownByName([
+        game(1, "Concord", { game_modes: [2], game_status: 5 }),
+        // Delisted, but IGDB dates the shutdown on every platform.
+        game(2, "Highguard", {
+          game_modes: [2],
+          game_status: 8,
+          platforms: [pc, ps5],
+          release_dates: [offline(pc, NOW - 30 * DAY), offline(ps5, NOW - 30 * DAY)],
+        }),
+        // Cancelled on consoles, so it only had to shut down on PC.
+        game(3, "The Day Before", {
+          game_modes: [2, 3, 5],
+          game_status: 8,
+          platforms: [pc, ps5, xbox],
+          release_dates: [
+            release(pc, year(2023), EARLY_ACCESS),
+            release(ps5, year(2023), CANCELLED),
+            release(xbox, year(2023), CANCELLED),
+            offline(pc, year(2024)),
+          ],
+        }),
+        // An MMO plays only online, single-player mode or not.
+        game(4, "The Crew", { game_modes: [1, 2, 3, 5], game_status: 5 }),
+        // Shut down on one platform, but still up on the other.
+        game(5, "Fortnite", {
+          game_modes: [1, 2, 6],
+          platforms: [pc, ps5],
+          release_dates: [offline(ps5, NOW - 30 * DAY)],
+        }),
+        // A shutdown that's only announced.
+        game(6, "Mario Kart Tour", {
+          game_modes: [2],
+          release_dates: [offline(pc, NOW + 30 * DAY)],
+        }),
+        // No modes to go on.
+        game(7, "Mystery", { game_status: 5 }),
+      ]);
+
+      expect(shutDown).toEqual({
+        Concord: true,
+        Highguard: true,
+        "The Day Before": true,
+        "The Crew": true,
+        Fortnite: false,
+        "Mario Kart Tour": false,
+        Mystery: false,
+      });
+      expect(query).toContain("release_dates.status");
+      expect(query).toContain("release_dates.release_region");
+      expect(query).toContain("multiplayer_modes.lancoop");
     });
-    expect(igdb.calls.find((call) => call.url === GAMES_URL)?.body).toContain(
-      "release_dates.status",
-    );
+
+    it("when their single-player mode needed the servers too", async () => {
+      const offlineGame = (
+        id: number,
+        name: string,
+        released: number,
+        extra: Record<string, unknown>,
+      ) => game(id, name, { game_status: 5, first_release_date: year(released), ...extra });
+
+      const { shutDown } = await shutDownByName([
+        // IGDB marks a game offline when only its multiplayer shut down. Before 2013, a
+        // single-player mode beside online play was a campaign.
+        offlineGame(1, "Uncharted 2", 2009, { game_modes: [1, 2, 3] }),
+        // Since then, it can be solo play on the servers. Co-op through the campaign is online.
+        offlineGame(2, "Babylon's Fall", 2022, {
+          game_modes: [1, 2, 3],
+          multiplayer_modes: [{ campaigncoop: true }],
+        }),
+        // Local multiplayer, or a story, means a campaign that plays without the servers.
+        offlineGame(3, "Guitar Hero Live", 2015, { game_modes: [1, 2, 3, 4] }),
+        offlineGame(4, "Minecraft: PlayStation 4 Edition", 2014, {
+          game_modes: [1, 2],
+          multiplayer_modes: [{ offlinecoop: true }],
+        }),
+        offlineGame(5, "TMNT: Out of the Shadows", 2013, {
+          game_modes: [1, 2, 3],
+          keywords: [1379],
+        }),
+        // Without online play, offline only means delisted.
+        offlineGame(6, "Transport Giant", 2014, { game_modes: [1] }),
+        // Free-to-play games run on their servers, even played alone...
+        offlineGame(7, "Dauntless", 2019, { game_modes: [1, 2, 3], keywords: [2385] }),
+        // ...unless IGDB says it's only the multiplayer that died.
+        offlineGame(8, "Doritos Crash Course 2", 2013, {
+          game_modes: [1, 2],
+          keywords: [2385, 9927],
+        }),
+        // So do games only on phones.
+        offlineGame(9, "Pokémon Duel", 2016, { game_modes: [1, 2], platforms: [android, ios] }),
+        // Corrections, both ways.
+        offlineGame(7687, "Battleborn", 2016, { game_modes: [1, 2, 3, 4] }),
+        offlineGame(14389, "Friday the 13th: The Game", 2017, { game_modes: [1, 2, 3] }),
+      ]);
+
+      expect(shutDown).toEqual({
+        "Uncharted 2": false,
+        "Babylon's Fall": true,
+        "Guitar Hero Live": false,
+        "Minecraft: PlayStation 4 Edition": false,
+        "TMNT: Out of the Shadows": false,
+        "Transport Giant": false,
+        Dauntless: true,
+        "Doritos Crash Course 2": false,
+        "Pokémon Duel": true,
+        Battleborn: true,
+        "Friday the 13th: The Game": false,
+      });
+    });
+
+    it("only when they've shut down in every region they came out in", async () => {
+      const { shutDown } = await shutDownByName([
+        // Closed in Korea, but still running in Japan and everywhere else.
+        game(1, "BanG Dream! Girls Band Party!", {
+          game_modes: [1, 2],
+          keywords: [2385],
+          platforms: [android, ios],
+          release_dates: [android, ios].flatMap((platform) => [
+            release(platform, year(2017), FULL_RELEASE, JAPAN),
+            release(platform, year(2018), FULL_RELEASE),
+            offline(platform, year(2024), KOREA),
+          ]),
+        }),
+        // Closed everywhere, which covers Japan too.
+        game(2, "Shadowverse", {
+          game_modes: [1, 2],
+          keywords: [2385],
+          release_dates: [
+            release(pc, year(2016), FULL_RELEASE, JAPAN),
+            release(pc, year(2016), FULL_RELEASE),
+            offline(pc, NOW - 30 * DAY),
+          ],
+        }),
+        // Shut down, then launched again.
+        game(3, "SoulWorker", {
+          game_modes: [1, 2, 3, 5],
+          release_dates: [
+            release(pc, year(2018), FULL_RELEASE),
+            offline(pc, year(2021)),
+            release(pc, year(2021) + 30 * DAY, FULL_RELEASE),
+          ],
+        }),
+      ]);
+
+      expect(shutDown).toEqual({
+        "BanG Dream! Girls Band Party!": false,
+        Shadowverse: true,
+        SoulWorker: false,
+      });
+    });
   });
 
   it("builds the lists and the search ideas from one multiquery and one lookup, then caches them", async () => {
