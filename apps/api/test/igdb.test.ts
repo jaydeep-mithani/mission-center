@@ -110,6 +110,7 @@ describe("IgdbCatalog", () => {
         releasePrecision: "day",
         modes: [],
         endless: false,
+        shutDown: false,
       },
     ]);
 
@@ -275,6 +276,29 @@ describe("IgdbCatalog", () => {
     expect(igdb.count(GAMES_URL)).toBe(1);
   });
 
+  it("looks up many games at once, leaving out the ones it doesn't have", async () => {
+    const igdb = fakeIgdb((url) => {
+      if (url === TOKEN_URL) return token();
+      if (url.endsWith("/game_time_to_beats")) {
+        return json([{ game_id: 1942, hastily: 135_360, normally: 185_400, completely: 582_480 }]);
+      }
+      return json([witcher, game(7, "Concord", { game_modes: [2], game_status: 5 })]);
+    });
+
+    const games = await igdb.catalog.getGames(["igdb:1942", "igdb:7", "igdb:8", "sample:1"]);
+    expect(
+      games.map(({ id, timeToBeatHours, shutDown }) => [id, timeToBeatHours, shutDown]),
+    ).toEqual([
+      ["igdb:1942", 51.5, false],
+      ["igdb:7", null, true],
+    ]);
+    const sent = (endpoint: string) => igdb.calls.find((call) => call.url.endsWith(endpoint))?.body;
+    expect(sent("/games")).toContain("where id = (1942,7,8); limit 3;");
+    expect(sent("/game_time_to_beats")).toContain("where game_id = (1942,7,8); limit 3;");
+    expect(await igdb.catalog.getGames(["sample:1"])).toEqual([]);
+    expect(igdb.count(GAMES_URL)).toBe(1);
+  });
+
   it("answers from one search when the other fails, without caching that", async () => {
     const igdb = fakeIgdb((url, call) => {
       if (url === TOKEN_URL) return token();
@@ -346,16 +370,26 @@ describe("IgdbCatalog", () => {
     expect(endless(["multiplayer", "coop", "split-screen"])).toBe(false);
     // Sea of Thieves: online co-op only, and no end.
     expect(endless(["multiplayer", "coop"], { genres: ["Adventure"] })).toBe(true);
-    // A single-player mode usually means there's an ending...
+    // A single-player mode means a campaign to finish...
     expect(endless(["single", "multiplayer"], { genres: ["Shooter"] })).toBe(false);
-    // ...but not for a game tagged as competitive, like Rocket League ("esports")...
-    expect(endless(["single", "multiplayer", "coop", "split-screen"], { keywords: [1655] })).toBe(
-      true,
+    // ...even when the multiplayer is tagged as competitive, like Black Flag's "matchmaking" or
+    // Call of Duty 4's "e-sports".
+    expect(endless(["single", "multiplayer", "coop"], { keywords: [6502] })).toBe(false);
+    expect(endless(["single", "multiplayer", "split-screen"], { keywords: [1655, 9360] })).toBe(
+      false,
     );
-    // ...unless it has a story too: a shooter with ranked matches and a campaign.
-    expect(endless(["single", "multiplayer"], { keywords: [9360, 1379] })).toBe(false);
-    // Counter-Strike 2: IGDB lists its bot matches as single player, and a co-op campaign.
+    // A multiplayer-only game tagged as competitive never ends, even with co-op on one screen...
+    expect(endless(["multiplayer", "coop", "split-screen"], { keywords: [1655] })).toBe(true);
+    // ...unless it has a story too.
+    expect(endless(["multiplayer", "coop", "split-screen"], { keywords: [1655, 1379] })).toBe(
+      false,
+    );
+    // Corrections: Counter-Strike 2, whose bot matches IGDB lists as single player along with a
+    // co-op campaign, Rocket League, whose single player is bot matches, and Forza Horizon 4,
+    // whose battle royale was a side mode.
     expect(endless(["single", "multiplayer"], { id: 242408, coopCampaign: true })).toBe(true);
+    expect(endless(["single", "multiplayer", "split-screen"], { id: 11198 })).toBe(true);
+    expect(endless(["single", "multiplayer", "coop", "battle-royale"], { id: 82090 })).toBe(false);
     expect(endless([])).toBe(false);
 
     const igdb = fakeIgdb((url, call) =>
@@ -365,15 +399,75 @@ describe("IgdbCatalog", () => {
           ? json([])
           : json([
               game(1, "Valorant", { game_modes: [2], genres: [{ name: "Shooter" }] }),
-              game(2, "Valorant Practice Tool", { game_modes: [1, 2], keywords: [9360] }),
+              game(2, "Assassin's Creed IV Black Flag", {
+                game_modes: [1, 2, 3],
+                keywords: [6502],
+              }),
             ]),
     );
     const results = await igdb.catalog.search("valorant");
     expect(results.map(({ name, modes, endless }) => [name, modes, endless])).toEqual([
       ["Valorant", ["multiplayer"], true],
-      ["Valorant Practice Tool", ["single", "multiplayer"], true],
+      ["Assassin's Creed IV Black Flag", ["single", "multiplayer", "coop"], false],
     ]);
     expect(igdb.calls.find((call) => call.url === GAMES_URL)?.body).toContain("keywords");
+  });
+
+  it("marks online-only games whose servers have shut down", async () => {
+    const day = 86_400;
+    const now = Date.UTC(2026, 11, 18) / 1000;
+    const pc = { id: 6, name: "PC (Microsoft Windows)" };
+    const ps5 = { id: 167, name: "PlayStation 5" };
+    const offline = (platform: { id: number }, date: number) => ({
+      status: 4,
+      platform: platform.id,
+      date,
+    });
+    const results = [
+      game(1, "Concord", { game_modes: [2], game_status: 5 }),
+      // Delisted, but IGDB dates the shutdown on every platform.
+      game(2, "Highguard", {
+        game_modes: [2],
+        game_status: 8,
+        platforms: [pc, ps5],
+        release_dates: [offline(pc, now - 30 * day), offline(ps5, now - 30 * day)],
+      }),
+      // Offline because its multiplayer shut down: the campaign still plays.
+      game(3, "Uncharted 2", { game_modes: [1, 2, 3], game_status: 5 }),
+      // An MMO plays only online, single-player mode or not.
+      game(4, "The Crew", { game_modes: [1, 2, 3, 5], game_status: 5 }),
+      // Shut down on one platform, but still up on the other.
+      game(5, "Fortnite", {
+        game_modes: [1, 2, 6],
+        platforms: [pc, ps5],
+        release_dates: [offline(ps5, now - 30 * day)],
+      }),
+      // A shutdown that's only announced.
+      game(6, "Mario Kart Tour", {
+        game_modes: [2],
+        release_dates: [offline(pc, now + 30 * day)],
+      }),
+      // No modes to go on.
+      game(7, "Mystery", { game_status: 5 }),
+    ];
+    const igdb = fakeIgdb(
+      (url, call) => (url === TOKEN_URL ? token() : isSlugQuery(call) ? json([]) : json(results)),
+      { now: () => now * 1000 },
+    );
+
+    const found = await igdb.catalog.search("servers");
+    expect(Object.fromEntries(found.map(({ name, shutDown }) => [name, shutDown]))).toEqual({
+      Concord: true,
+      Highguard: true,
+      "Uncharted 2": false,
+      "The Crew": true,
+      Fortnite: false,
+      "Mario Kart Tour": false,
+      Mystery: false,
+    });
+    expect(igdb.calls.find((call) => call.url === GAMES_URL)?.body).toContain(
+      "release_dates.status",
+    );
   });
 
   it("builds the lists and the search ideas from one multiquery and one lookup, then caches them", async () => {

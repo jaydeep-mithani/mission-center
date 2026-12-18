@@ -27,7 +27,7 @@ import type { Player } from "../context";
 import type { Database, Executor } from "../db";
 import { debriefs, games, missions, players, xpEvents } from "../db/schema";
 import { ApiError, notFound } from "../errors";
-import { resolveGame, type GameRow } from "./games";
+import { refreshGames, resolveGame, type GameRow } from "./games";
 import { grantRewards, lockPlayer } from "./rewards";
 
 type MissionRow = typeof missions.$inferSelect;
@@ -80,6 +80,7 @@ function toMissionDto(mission: MissionRow, game: GameRow, ledger: Ledger): Missi
       genres: game.genres,
       releaseDate: game.releaseDate,
       releasePrecision: game.releasePrecision,
+      shutDown: game.shutDown,
     },
     platform: {
       id: mission.platformId,
@@ -105,7 +106,16 @@ function toMissionDto(mission: MissionRow, game: GameRow, ledger: Ledger): Missi
   };
 }
 
-export async function listMissions(db: Database, playerId: string): Promise<MissionDto[]> {
+/**
+ * The player's missions, most recently changed first. Saved copies of their games that are due a
+ * refresh are brought up to date in the background, ready for the next time the list loads.
+ */
+export async function listMissions(
+  db: Database,
+  catalog: CatalogProvider,
+  playerId: string,
+  { now, background }: { now: Date; background: (task: Promise<unknown>) => void },
+): Promise<MissionDto[]> {
   const rows = await db
     .select({ mission: missions, game: games })
     .from(missions)
@@ -113,6 +123,14 @@ export async function listMissions(db: Database, playerId: string): Promise<Miss
     .where(eq(missions.playerId, playerId))
     .orderBy(desc(missions.updatedAt));
   const ledgerByMission = await ledgers(db, eq(xpEvents.playerId, playerId));
+  background(
+    refreshGames(
+      db,
+      catalog,
+      rows.map(({ game }) => game),
+      now,
+    ),
+  );
   return rows.map(({ mission, game }) =>
     toMissionDto(mission, game, ledgerByMission.get(mission.id) ?? emptyLedger()),
   );

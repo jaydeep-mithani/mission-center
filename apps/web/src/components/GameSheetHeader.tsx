@@ -65,6 +65,16 @@ export function GameSheetHeader({
   );
 }
 
+/** For games whose servers have shut down: they can still be tracked. */
+export function ShutDownNotice() {
+  return (
+    <p className="rounded-lg border border-alert/30 bg-alert/5 px-4 py-3 text-sm">
+      <span className="font-semibold text-alert">Shut down.</span> Its servers are offline for good,
+      so nobody can play it any more. You can still keep it here as a record of your time with it.
+    </p>
+  );
+}
+
 /** For games that aren't out: what's allowed until they are. */
 export function ReleaseNotice({ due }: { due: string | null }) {
   return (

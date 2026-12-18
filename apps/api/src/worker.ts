@@ -54,7 +54,7 @@ export default createApp({
   provide: async (c, next) => {
     const env = envSchema.parse(c.env);
     // Workers can't keep connections open between requests, so each request gets its own pool,
-    // closed once the response is on its way.
+    // closed once the response is on its way and any work left running after it is done.
     const pool = new Pool({ connectionString: env.DATABASE_URL });
     const db = drizzle({ client: pool, schema, casing: "snake_case" });
     let auth: Auth | undefined;
@@ -70,10 +70,17 @@ export default createApp({
       });
       return auth;
     });
+    // Work that carries on after the response, like refreshing saved games, uses the same pool.
+    const background: Promise<unknown>[] = [];
+    c.set("background", (task) => {
+      background.push(
+        task.catch((error: unknown) => console.error("Background work failed:", error)),
+      );
+    });
     try {
       await next();
     } finally {
-      c.executionCtx.waitUntil(pool.end());
+      c.executionCtx.waitUntil(Promise.all(background).then(() => pool.end()));
     }
   },
 });

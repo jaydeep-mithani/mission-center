@@ -21,7 +21,7 @@ import { progressHint } from "../lib/progress";
 import { useAddMission, useCatalogGame, useGameIntel } from "../lib/queries";
 import { EndlessToggle, FavouriteField, FormatField, ProgressField } from "./fields";
 import { GameIntel } from "./GameIntel";
-import { GameSheetHeader, ReleaseNotice } from "./GameSheetHeader";
+import { GameSheetHeader, ReleaseNotice, ShutDownNotice } from "./GameSheetHeader";
 import { Sheet } from "./Sheet";
 import { Button, Choice, ErrorNotice } from "./ui";
 import { XpPreview } from "./XpPreview";
@@ -137,6 +137,7 @@ export function AcquireSheet({
 
         <div className="space-y-6 p-5">
           {!released && <ReleaseNotice due={due} />}
+          {full.shutDown && <ShutDownNotice />}
 
           <fieldset>
             <legend className="hud-label mb-2">Platform</legend>

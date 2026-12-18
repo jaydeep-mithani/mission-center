@@ -507,6 +507,47 @@ describe("endless games", () => {
   });
 });
 
+describe("shut-down games", () => {
+  it("can still be tracked, and say so in the hangar", async () => {
+    const call = api.as("last-player");
+    const { mission } = await addMission(call, {
+      gameId: "sample:902",
+      platformId: 6,
+      status: "shelved",
+    });
+    expect(mission.game.shutDown).toBe(true);
+    const list = await call<MissionListDto>("GET", "/api/me/missions");
+    expect(list.body.missions.map((saved) => saved.game.shutDown)).toEqual([true]);
+
+    const { mission: other } = await addMission(call, { gameId: "sample:2", platformId: 6 });
+    expect(other.game.shutDown).toBe(false);
+  });
+
+  it("get the skull when their servers shut down after they were added", async () => {
+    const call = api.as("regular");
+    await addMission(call, { gameId: "sample:903", platformId: 6, status: "active" });
+    const hangar = async () => {
+      const { body } = await call<MissionListDto>("GET", "/api/me/missions");
+      return body.missions.map(({ game }) => game.shutDown);
+    };
+    api.catalog.change("sample:903", { shutDown: true });
+    const lookups = api.catalog.refreshes.length;
+
+    // The saved copy is trusted for a week, so the catalog isn't asked.
+    api.setNow("2026-12-15T12:00:00Z");
+    expect(await hangar()).toEqual([false]);
+    expect(api.catalog.refreshes).toHaveLength(lookups);
+
+    // After that the hangar shows the saved copy and refreshes it, for the next load.
+    api.setNow("2026-12-16T12:00:00Z");
+    expect(await hangar()).toEqual([false]);
+    expect(api.catalog.refreshes.slice(lookups)).toEqual([["sample:903"]]);
+    expect(await hangar()).toEqual([true]);
+    expect(api.catalog.refreshes).toHaveLength(lookups + 1);
+    api.setNow("2026-12-09T12:00:00Z");
+  });
+});
+
 describe("unreleased games", () => {
   it("can only be targets or pre-orders", async () => {
     const call = api.as("early-bird");
@@ -552,7 +593,7 @@ describe("unreleased games", () => {
       status: "backlog",
     });
     // It came out early, but the saved copy is from today: the catalog isn't asked again yet.
-    api.catalog.setRelease("sample:901", { releaseDate: "2026-12-08", releasePrecision: "day" });
+    api.catalog.change("sample:901", { releaseDate: "2026-12-08", releasePrecision: "day" });
     const refused = await call<ApiErrorBody>("POST", `/api/me/missions/${mission.id}/debriefs`, {
       status: "active",
     });

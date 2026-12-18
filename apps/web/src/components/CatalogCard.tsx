@@ -1,5 +1,5 @@
 import { formatRelease, isReleased, type CatalogGame } from "@mission-complete/core";
-import { CardBadge } from "./badges";
+import { CardBadge, ShutDownBadge } from "./badges";
 import { GameCover } from "./GameCover";
 import { HoloCard } from "./HoloCard";
 
@@ -39,6 +39,11 @@ export function CatalogCard({
         {due && (
           <span className="pointer-events-none absolute bottom-2 left-2 z-[3]">
             <CardBadge tone="text-medal">{due === "TBA" ? "Date TBA" : `Due ${due}`}</CardBadge>
+          </span>
+        )}
+        {game.shutDown && (
+          <span className="pointer-events-none absolute right-2 bottom-2 z-[3]">
+            <ShutDownBadge />
           </span>
         )}
       </HoloCard>

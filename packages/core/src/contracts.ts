@@ -49,6 +49,11 @@ export interface CatalogGame {
    * modes and genres: players can change it for their own copy.
    */
   endless: boolean;
+  /**
+   * Whether the game can't be played any more, because it plays only online and its servers have
+   * shut down. Players can still track it, for the time they put in.
+   */
+  shutDown: boolean;
 }
 
 export const catalogGameIdSchema = z
@@ -104,6 +109,7 @@ export interface MissionDto {
     | "source"
     | "releaseDate"
     | "releasePrecision"
+    | "shutDown"
   >;
   platform: CatalogPlatform;
   format: GameFormat | null;

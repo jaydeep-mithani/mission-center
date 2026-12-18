@@ -54,6 +54,8 @@ const GAME_FIELDS = [
   "first_release_date",
   "release_dates.date",
   "release_dates.date_format",
+  "release_dates.status",
+  "release_dates.platform",
   "game_status",
   "cover.image_id",
   "platforms.name",
@@ -79,6 +81,10 @@ const DATE_PRECISIONS: Readonly<Record<number, ReleasePrecision>> = {
 };
 /** Game statuses (/v4/game_statuses) of games that aren't out and may never be: cancelled, rumored. */
 const NEVER_RELEASED = new Set([6, 7]);
+/** The game status of a game whose online services have shut down. */
+const OFFLINE = 5;
+/** The release status (/v4/release_date_statuses) that dates a platform's servers shutting down. */
+const RELEASE_OFFLINE = 4;
 
 /** IGDB's game modes (/v4/game_modes). */
 const GAME_MODES: Readonly<Record<number, GameMode>> = {
@@ -113,7 +119,11 @@ const TRENDING_CANDIDATES = 60;
 /** What every game on a list is: a game of its own, with a cover, and not erotic. */
 const LISTABLE = `game_type = ${OWN_GAME_TYPES} & version_parent = null & cover != null & themes != (${EROTIC_THEME})`;
 
-/** IGDB keywords (/v4/keywords) that mark a game played against others, over and over. */
+/**
+ * IGDB keywords (/v4/keywords) that mark a game played against others, over and over. They only
+ * count for games without a single-player mode: on a game with one, they usually describe its
+ * multiplayer, as "matchmaking" does for Assassin's Creed IV Black Flag.
+ */
 const COMPETITIVE_KEYWORDS = new Set([
   1655, // esports
   38289, // e-sports
@@ -126,7 +136,7 @@ const COMPETITIVE_KEYWORDS = new Set([
   58740, // battle pass
   57382, // live service
 ]);
-/** Keywords that mark a story to finish. They win over the competitive ones, as in Halo Infinite. */
+/** Keywords that mark a story to finish. They win over the competitive ones. */
 const STORY_KEYWORDS = new Set([
   1379, // campaign
   3906, // story mode
@@ -136,14 +146,31 @@ const STORY_KEYWORDS = new Set([
   5541, // non-linear storytelling
 ]);
 /**
- * Endless games whose IGDB data says otherwise: it lists their matches against bots as a
- * single-player mode, or a co-op campaign they don't have, and they have no keywords to go on.
+ * Endless games whose IGDB data says otherwise. Most have a single-player mode on IGDB that is
+ * really matches against bots, like Condition Zero's bot tour. The Xbox Counter-Strike has no
+ * modes at all.
  */
 const KNOWN_ENDLESS = new Set([
   242408, // Counter-Strike 2
+  297, // Counter-Strike: Condition Zero
+  76822, // Counter-Strike Neo
+  266357, // Counter-Strike, the Xbox port
   7360, // Rainbow Six Siege
+  11198, // Rocket League
+  1279, // Hearthstone
   111469, // Among Us
   18866, // Dead by Daylight
+]);
+/**
+ * Games with an ending that IGDB marks as an MMO or a battle royale: Forza Horizon 4's battle
+ * royale was a side mode, and the others are marked by mistake.
+ */
+const KNOWN_FINITE = new Set([
+  82090, // Forza Horizon 4
+  2349, // Mario Kart 7
+  19902, // Bad Piggies
+  578, // Warhammer 40,000: Space Marine
+  367, // Heroes of Might and Magic IV
 ]);
 
 interface IgdbGame {
@@ -151,7 +178,7 @@ interface IgdbGame {
   name: string;
   slug?: string;
   first_release_date?: number;
-  release_dates?: { date?: number; date_format?: number }[];
+  release_dates?: { date?: number; date_format?: number; status?: number; platform?: number }[];
   game_status?: number;
   cover?: { image_id?: string };
   platforms?: { id: number; name: string }[];
@@ -252,7 +279,7 @@ export class IgdbCatalog implements CatalogProvider {
         : [],
     )
       .slice(0, SEARCH_LIMIT)
-      .map((game) => toCatalogGame(game));
+      .map((game) => toCatalogGame(game, this.#now()));
     // IGDB sometimes takes many seconds to answer. Results from one query beat an error, but
     // they aren't cached, so the next search tries for the full set.
     if (matches.status === "fulfilled" && popular.status === "fulfilled") {
@@ -275,9 +302,33 @@ export class IgdbCatalog implements CatalogProvider {
       ),
     ]);
     const game = games[0];
-    const result = game ? toCatalogGame(game, times[0]) : null;
+    const result = game ? toCatalogGame(game, this.#now(), times[0]) : null;
     this.#games.set(id, result);
     return result;
+  }
+
+  /** Games and their play times in one request each, however many there are. */
+  async getGames(ids: readonly string[]): Promise<CatalogGame[]> {
+    const igdbIds = [
+      ...new Set(
+        ids.flatMap((id) => {
+          const igdbId = parseId(id);
+          return igdbId === null ? [] : [igdbId];
+        }),
+      ),
+    ];
+    if (igdbIds.length === 0) return [];
+    const where = `(${igdbIds.join(",")}); limit ${igdbIds.length};`;
+    const [games, times] = await Promise.all([
+      this.#query<IgdbGame[]>("games", `fields ${GAME_FIELDS}; where id = ${where}`),
+      this.#query<IgdbTimeToBeat[]>(
+        "game_time_to_beats",
+        `fields game_id, hastily, normally, completely; where game_id = ${where}`,
+      ),
+    ]);
+    const timesByGame = new Map(times.map((time) => [time.game_id, time]));
+    const now = this.#now();
+    return games.map((game) => toCatalogGame(game, now, timesByGame.get(game.id)));
   }
 
   /**
@@ -312,7 +363,7 @@ export class IgdbCatalog implements CatalogProvider {
       games: (id === "popular" ? inOrder(popularIds, ranked) : list(id))
         .filter(isTrackable)
         .slice(0, SHELF_SIZE)
-        .map((game) => toCatalogGame(game)),
+        .map((game) => toCatalogGame(game, this.#now())),
     })).filter((shelf) => shelf.games.length > 0);
     const trending = inOrder(visitIds, ranked)
       .filter((game) => isTrackable(game) && isWellKnown(game))
@@ -354,7 +405,7 @@ export class IgdbCatalog implements CatalogProvider {
     }
 
     const result = {
-      games: games.filter(isTrackable).map((game) => toCatalogGame(game)),
+      games: games.filter(isTrackable).map((game) => toCatalogGame(game, this.#now())),
       hasMore: full && page < SHELF_MAX_PAGES - 1,
     };
     this.#pages.set(key, result);
@@ -598,18 +649,19 @@ function releaseOf(game: IgdbGame): Pick<CatalogGame, "releaseDate" | "releasePr
 }
 
 /**
- * A guess at whether a game never ends, from IGDB's game modes and keywords:
+ * A guess at whether a game never ends, from IGDB's game modes, genres and keywords:
  *
  * 1. Battle royales, MMOs and MOBAs never end.
- * 2. Single-player games end.
- * 3. A multiplayer game with a co-op campaign or a story to finish ends, like It Takes Two or
- *    Halo Infinite.
- * 4. A multiplayer game tagged as competitive, like Rocket League ("esports", "ranked match"),
- *    never ends.
- * 5. Otherwise a game with no single-player mode never ends, unless it has co-op on one screen.
+ * 2. A game with a single-player mode ends, because that mode is almost always a campaign, even
+ *    in a game with competitive multiplayer like Call of Duty 4. So does a game with no
+ *    multiplayer either.
+ * 3. A multiplayer-only game with a co-op campaign or a story to finish ends, like It Takes Two.
+ * 4. A multiplayer-only game tagged as competitive never ends.
+ * 5. Otherwise a multiplayer-only game never ends, unless it has co-op on one screen.
  *
- * IGDB lists practice against bots as a single-player mode, so step 4 and a short list of
- * corrections catch competitive games that step 5 would miss. Players can change it either way.
+ * IGDB lists practice against bots as a single-player mode, so step 2 gets competitive games
+ * like Rocket League wrong. A short list of corrections covers the well-known ones, both ways.
+ * Players can change it either way.
  */
 export function isEndless(game: {
   id: number;
@@ -620,19 +672,44 @@ export function isEndless(game: {
 }): boolean {
   const { modes, keywords } = game;
   if (KNOWN_ENDLESS.has(game.id)) return true;
+  if (KNOWN_FINITE.has(game.id)) return false;
   if (modes.includes("mmo") || modes.includes("battle-royale")) return true;
   if (game.genres.includes("MOBA")) return true;
-  if (!modes.includes("multiplayer")) return false;
+  if (modes.includes("single") || !modes.includes("multiplayer")) return false;
   if (game.coopCampaign || keywords.some((keyword) => STORY_KEYWORDS.has(keyword))) return false;
   if (keywords.some((keyword) => COMPETITIVE_KEYWORDS.has(keyword))) return true;
   // Co-op on one screen is a campaign for two. IGDB marks most of them, but often not until
   // they're out.
-  const couchCoop = modes.includes("coop") && modes.includes("split-screen");
-  return !modes.includes("single") && !couchCoop;
+  return !(modes.includes("coop") && modes.includes("split-screen"));
+}
+
+/**
+ * Whether a game can't be played any more: it plays only online, and its servers have shut down.
+ * IGDB says so with the game's status, or with an Offline release on every platform, which it
+ * sometimes does while the status says delisted, as for Highguard. IGDB also marks a game offline
+ * when only its multiplayer has shut down, like Uncharted 2's, so a game with a single-player mode
+ * still counts as playable, unless it's an MMO or a battle royale.
+ */
+function isShutDown(game: IgdbGame, modes: readonly GameMode[], now: number): boolean {
+  const onlineOnly =
+    modes.length > 0 &&
+    (!modes.includes("single") || modes.includes("mmo") || modes.includes("battle-royale"));
+  if (!onlineOnly) return false;
+  if (game.game_status === OFFLINE) return true;
+  // A shutdown that's only announced doesn't count until its day.
+  const offline = new Set(
+    (game.release_dates ?? []).flatMap((release) =>
+      release.status === RELEASE_OFFLINE && release.date !== undefined && release.date * 1000 <= now
+        ? [release.platform]
+        : [],
+    ),
+  );
+  const platforms = game.platforms ?? [];
+  return platforms.length > 0 && platforms.every((platform) => offline.has(platform.id));
 }
 
 /** Search results don't include play times: those come with the game's own lookup. */
-function toCatalogGame(game: IgdbGame, times?: IgdbTimeToBeat): CatalogGame {
+function toCatalogGame(game: IgdbGame, now: number, times?: IgdbTimeToBeat): CatalogGame {
   const genres = (game.genres ?? []).map((genre) => genre.name);
   const modes = (game.game_modes ?? []).flatMap((id) => GAME_MODES[id] ?? []);
   const coopCampaign = game.multiplayer_modes?.some((mode) => mode.campaigncoop) ?? false;
@@ -665,5 +742,6 @@ function toCatalogGame(game: IgdbGame, times?: IgdbTimeToBeat): CatalogGame {
       keywords: game.keywords ?? [],
       coopCampaign,
     }),
+    shutDown: isShutDown(game, modes, now),
   };
 }

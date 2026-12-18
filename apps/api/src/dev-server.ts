@@ -55,6 +55,9 @@ const app = createApp({
     c.set("db", db);
     c.set("catalog", catalog);
     c.set("auth", () => auth);
+    c.set("background", (task) => {
+      void task.catch((error: unknown) => console.error("Background work failed:", error));
+    });
     await next();
   },
 });

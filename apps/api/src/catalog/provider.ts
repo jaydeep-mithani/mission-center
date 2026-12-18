@@ -16,6 +16,11 @@ export interface CatalogProvider {
   /** Looks a game up by its catalog id ("igdb:1942"). Null when the catalog doesn't have it. */
   getGame(id: string): Promise<CatalogGame | null>;
   /**
+   * Looks up to 500 games at once, to refresh the copies saved with players' missions. Leaves out
+   * games the catalog doesn't have.
+   */
+  getGames(ids: readonly string[]): Promise<CatalogGame[]>;
+  /**
    * Games to browse before searching: popular, new, upcoming and all-time greats, plus games
    * to suggest as searches.
    */

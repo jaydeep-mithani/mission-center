@@ -46,7 +46,9 @@ export const meRoutes = new Hono<AppEnv>()
     return c.json<ProfileDto>(await getProfile(c.var.db, signedIn(c), c.var.now, c.var.timeZone));
   })
   .get("/missions", async (c) => {
-    return c.json<MissionListDto>({ missions: await listMissions(c.var.db, signedIn(c).id) });
+    const { db, catalog, now, background } = c.var;
+    const missions = await listMissions(db, catalog, signedIn(c).id, { now, background });
+    return c.json<MissionListDto>({ missions });
   })
   .post("/missions", zValidator("json", newMissionSchema, onInvalid), async (c) => {
     const result = await createMission(c.var.db, c.var.catalog, c.req.valid("json"), scope(c));

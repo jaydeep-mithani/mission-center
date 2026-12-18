@@ -6,6 +6,7 @@ import {
 } from "@mission-complete/core";
 import type { ReactNode } from "react";
 import { shortPlatformName } from "../lib/format";
+import { IconSkull } from "./icons";
 
 const FAMILY_STYLES: Record<PlatformFamily, string> = {
   pc: "border-slate-400/40 text-slate-200",
@@ -82,6 +83,16 @@ export function CardBadge({
     >
       {children}
     </span>
+  );
+}
+
+/** A skull on a cover, for a game whose servers have shut down. */
+export function ShutDownBadge() {
+  return (
+    <CardBadge tone="text-alert" title="Shut down: its servers are offline for good">
+      <IconSkull width={16} height={16} />
+      <span className="sr-only">Shut down</span>
+    </CardBadge>
   );
 }
 
