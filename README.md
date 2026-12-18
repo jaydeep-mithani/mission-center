@@ -68,6 +68,7 @@ flowchart LR
 ```
 
 - **One Worker serves both the web app and the API.** They share an origin, so there's no CORS, and session cookies just work.
+- **The API runs beside the database.** The web app's files come from the Cloudflare location nearest each player. API requests run in the one nearest the Neon database in AWS us-east-1, so a player far away waits for one long trip per request instead of one per query.
 - **The rules engine runs on both sides.** The API decides what a debrief pays. The web app runs the same code to preview the reward before you file.
 - **Every player is an account.** A guest is an account with no sign-in. Signing in moves the guest's progress to the account they sign in with, unless it already has its own.
 - **XP is a ledger.** Every award is a row in `xp_events`, with a cached total per player. Each change locks the player's row, so a reward can't be paid twice by double-clicks or parallel requests.
@@ -202,11 +203,7 @@ If something isn't right:
 
 The free plans of Cloudflare Workers and Neon cover this.
 
-1. **Create the database.** In the [Neon console](https://console.neon.tech), create a project and select **Connect**. Turn **Connection pooling** off, then copy the connection string into `apps/api/.env` as `DATABASE_URL`. Create the tables with:
-
-   ```sh
-   pnpm --filter @mission-complete/api db:migrate
-   ```
+1. **Create the database.** In the [Neon console](https://console.neon.tech), create a project in **AWS US East 1 (N. Virginia)**, where the Worker's API runs. For another region, change `placement.region` in `apps/api/wrangler.jsonc` to match, such as `aws:eu-central-1`. Its connection string is under **Connect**. You'll need it twice: with **Connection pooling** off to create the tables, and on for the Worker.
 
 2. **Add the Worker's secrets.** Each `secret put` asks for one value. Wrangler offers to create the Worker if it doesn't exist yet.
 
@@ -220,9 +217,9 @@ The free plans of Cloudflare Workers and Neon cover this.
    pnpm wrangler secret put IGDB_CLIENT_SECRET
    ```
 
-   - **`DATABASE_URL`:** the connection string with **Connection pooling** turned on this time. Its host name contains `-pooler`.
+   - **`DATABASE_URL`:** the connection string with **Connection pooling** on. Its host name contains `-pooler`.
    - **`BETTER_AUTH_SECRET`:** 32 random characters or more, which sign the session cookies. Make them with `openssl rand -base64 32`.
-   - **`BETTER_AUTH_URL`:** the site's address, such as `https://mission-complete.<your-subdomain>.workers.dev`.
+   - **`BETTER_AUTH_URL`:** the site's address, `https://app.<your-subdomain>.workers.dev`. Your subdomain is on the Cloudflare dashboard's **Workers & Pages** page, under **Account details**.
    - **`IGDB_CLIENT_ID`** and **`IGDB_CLIENT_SECRET`:** the same values as in `apps/api/.env`.
 
 3. **Turn on sign-in**, for each provider you want. In the provider's console, add the site's redirect URL beside the localhost one. Then add the provider's two keys with `pnpm wrangler secret put`.
@@ -233,11 +230,32 @@ The free plans of Cloudflare Workers and Neon cover this.
    | Discord  | `<BETTER_AUTH_URL>/api/auth/callback/discord` | `AUTH_DISCORD_CLIENT_ID`, `AUTH_DISCORD_CLIENT_SECRET` |
    | Twitch   | `<BETTER_AUTH_URL>/api/auth/callback/twitch`  | `AUTH_TWITCH_CLIENT_ID`, `AUTH_TWITCH_CLIENT_SECRET`   |
 
-   With the address above, Google's is `https://mission-complete.<your-subdomain>.workers.dev/api/auth/callback/google`.
+   With the address above, Google's is `https://app.<your-subdomain>.workers.dev/api/auth/callback/google`.
 
-4. **Build and deploy.** Run this from the repository root. Use `run deploy`, because `pnpm deploy` is a different, built-in pnpm command.
+4. **Deploy**, from GitHub or by hand.
+
+   **From GitHub.** The CI workflow deploys every push to `main` once the checks pass. It applies new migrations to the database first, then deploys the Worker. It needs three settings, which go on GitHub under the repository's **Settings**, then **Secrets and variables** > **Actions**.
+
+   1. **Make a deploy token.** Open the [Account API tokens](https://dash.cloudflare.com/?to=/:account/api-tokens) page in the Cloudflare dashboard and select **Create Token**. Then fill in the form:
+      - **Token name:** one you'll recognize, such as `GitHub Actions deploy`.
+      - **Permission policies:** select **Edit Cloudflare Workers**, and nothing else.
+      - **Token expiration:** your choice. When a token runs out, the live app keeps working, but deploys fail until you make a new token and replace the secret.
+      - **Client IP address filtering:** leave it empty. GitHub's deploys come from addresses that keep changing, so a filter would block them.
+
+      Select **Review token**, then **Create token**. Copy the token straight away, because Cloudflare shows it only once.
+
+   2. **Add two secrets.** On the **Secrets** tab, select **New repository secret** for each one:
+      - `CLOUDFLARE_API_TOKEN`: the token.
+      - `DATABASE_URL`: the connection string with **Connection pooling** off, to create the tables.
+
+   3. **Add the account ID last**, because it turns the deploys on. On the **Variables** tab, select **New repository variable**. Name it `CLOUDFLARE_ACCOUNT_ID`, and paste your account ID from the **Workers & Pages** page, under **Account details**. It has to be a variable, not a secret: the workflow checks it to decide whether to deploy, and GitHub doesn't allow secrets in that check.
+
+   Then push to `main`. To deploy without a new commit, open the **Actions** tab, select **CI**, then **Run workflow**.
+
+   **By hand.** Put the connection string with **Connection pooling** off into `apps/api/.env` as `DATABASE_URL`. Then run this from the repository root. Use `run deploy`, because `pnpm deploy` is a different, built-in pnpm command.
 
    ```sh
+   pnpm --filter @mission-complete/api db:migrate
    pnpm build
    pnpm --filter @mission-complete/api run deploy
    ```

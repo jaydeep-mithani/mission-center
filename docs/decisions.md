@@ -160,3 +160,29 @@ Short records of the choices that shape the code, and why they were made. New de
 - The sample catalog has no rankings, so the app falls back to a few fixed search ideas.
 
 **Consequences.** Acquire stays current for a handful of IGDB requests every three hours. The lists stop at 240 games, which is far more than anyone browses.
+
+## 14. The API runs beside the database
+
+**Context.** Players can be anywhere. A Worker normally runs in the Cloudflare location nearest each player, but the database lives in one region: Neon in AWS us-east-1 (N. Virginia). An API request makes several queries, and from a Worker on another continent each one crosses an ocean.
+
+**Decision.** Set the Worker's `placement` to `aws:us-east-1` in `apps/api/wrangler.jsonc`. Cloudflare then runs the API in its data center nearest that region. The web app's files are still served from the location nearest each player.
+
+Smart Placement, which picks a location by itself, wasn't used. It only moves a Worker once it sees steady traffic from several places, and only to places it has already run.
+
+**Consequences.**
+
+- A player far away waits for one long trip per API request, not one per query. Queries take a few milliseconds each.
+- The placement region has to follow the database. Moving the database means changing `placement.region`.
+
+## 15. GitHub Actions deploys main once the checks pass
+
+**Context.** Merges to `main` should reach the live app without manual steps, but never when the checks fail. Schema changes have to reach the database along with the code that uses them.
+
+**Decision.** A deploy job in the CI workflow runs after the checks pass on `main`. It applies new migrations to Neon, then deploys the Worker with Wrangler. Cloudflare's own Git integration, Workers Builds, wasn't used: it doesn't wait for GitHub's checks, and its settings live in Cloudflare's dashboard rather than in the repository.
+
+**Consequences.**
+
+- A failing check stops the deploy.
+- Migrations run before the new code goes live, so each one has to work with the code that's live at the time. Removing or renaming a column takes two releases.
+- GitHub holds a Cloudflare deploy token and the database's connection string. The Worker's own secrets stay in Cloudflare.
+- Runs on `main` wait for each other instead of cancelling, so a deploy is never cut off halfway.
