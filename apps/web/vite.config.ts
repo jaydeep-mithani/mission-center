@@ -11,6 +11,9 @@ export default defineConfig({
   },
   build: {
     sourcemap: true,
+    // Fonts always ship as files. The Content-Security-Policy in public/_headers only allows fonts
+    // from the site itself, so a font inlined as a data: URL would be blocked.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
     rolldownOptions: {
       output: {
         // Libraries change less often than the app, so they get their own long-cached chunks.
