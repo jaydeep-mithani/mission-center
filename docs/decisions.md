@@ -189,15 +189,23 @@ Smart Placement, which picks a location by itself, wasn't used. It only moves a 
 
 ## 16. A skull marks games nobody can play any more
 
-**Context.** Online games shut down, like Concord and Highguard, but players who played them still want them in their history. IGDB marks a game Offline when its online services end, yet it does that when only the multiplayer of a campaign game ends too, like Uncharted 2's. Sometimes it leaves the game's own status at Delisted and dates an Offline release on each platform instead. Delisted alone means a game can't be bought any more, not that it can't be played: Forza Horizon 4 is delisted and still runs.
+**Context.** Online games shut down, like Concord and Highguard, but players who played them still want them in their history. IGDB marks a game Offline when its online services end, yet it does that when only the multiplayer of a campaign game ends too, like Uncharted 2's. A single-player mode doesn't settle it either: many online games list solo play on their servers as one, like Babylon's Fall and Dauntless. Sometimes IGDB leaves the game's own status at Delisted and dates an Offline release on each platform instead. It also lists platforms a game was cancelled on, and regions where it still runs. Delisted alone means a game can't be bought any more, not that it can't be played: Forza Horizon 4 is delisted and still runs.
 
-**Decision.** A game is shut down when it plays only online and IGDB says its servers are gone. Online-only means no single-player mode, or an MMO or a battle royale. IGDB says the servers are gone with the game's Offline status, or with an Offline release dated in the past on every one of its platforms. The flag is saved with the game, and cards show a skull for it.
+**Decision.** A game is shut down when IGDB says its servers are gone and the game needs them to play.
+
+- IGDB says the servers are gone with the game's Offline status, or with Offline releases dated in the past wherever the game came out. That means every platform except ones it was cancelled on, and every region it came out in on them. A release dated after a region's shutdown means the game came back there.
+- A game needs its servers when it has no single-player mode, or it's an MMO or a battle royale.
+- With a single-player mode, it needs them when IGDB tags it free-to-play, always online, a live service or a discontinued MMO, or when it only came out on phones or the web. Otherwise it needs them when it came out in 2013 or later and has online play, but no local multiplayer, no story, and no tag saying only its multiplayer died. Before 2013, games with online play and a single-player mode almost all had a campaign.
+- A short list of corrections covers well-known games IGDB gets wrong, both ways.
+
+The flag is saved with the game, and cards show a skull for it.
 
 **Consequences.**
 
-- A campaign game whose multiplayer shut down isn't marked, and neither is a delisted game that still runs.
-- Shutdowns IGDB doesn't record are missed. Spellbreak, for one, is only marked delisted, with no Offline releases.
-- A game that shuts down after a player adds it gets the skull when its saved copy next refreshes, which the hangar sees to once a week (decision 17).
+- Of the 2,066 games IGDB marked offline in December 2026, the skull went from 573 to 1,229. Most of the new ones are phone, browser and free-to-play games. None of the most-rated campaign games got one, such as Uncharted 2 and 3, Killzone 2 and 3, and Gran Turismo 5 and 6.
+- A newer campaign game with online play only, and no story tag, gets the skull when IGDB marks it offline. Friday the 13th: The Game did, and it's corrected by hand, since its matches still run peer to peer.
+- Shutdowns IGDB doesn't record at all are missed unless they're corrected by hand, as Spellbreak, The Culling 2 and Duelyst are.
+- A game that shuts down after a player adds it gets the skull when its saved copy next refreshes, which the hangar sees to once a week (decision 17). A change to these rules reaches saved games the same way, within a week.
 
 ## 17. Saved games refresh after the hangar loads
 
